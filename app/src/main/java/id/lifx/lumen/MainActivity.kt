@@ -16,11 +16,17 @@ class MainActivity : ComponentActivity() {
         val lib = Library(applicationContext)
         val action = intent.action
 
-        // Foto yang dikirim dari aplikasi lain: Buka dengan, Edit, Bagikan (satu atau banyak)
-        val exts: List<Uri> = when (action) {
-            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> listOfNotNull(intent.data)
-            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: emptyList()
+        // Aksi "buka foto/video" dari kamera, file manager, browser, dll (galeri default)
+        val viewActions = setOf(
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT,
+            "android.provider.action.REVIEW", "android.provider.action.REVIEW_SECURE", "com.android.camera.action.REVIEW",
+        )
+        val isView = action in viewActions
+
+        val exts: List<Uri> = when {
+            isView -> listOfNotNull(intent.data)
+            action == Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            action == Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: emptyList()
             else -> emptyList()
         }
 
@@ -37,8 +43,10 @@ class MainActivity : ComponentActivity() {
                     val type = contentResolver.getType(u) ?: ""
                     Media(u.hashCode().toLong(), u, type.startsWith("video"), "", "", 0)
                 }
-                Ambient(p) {
-                    Viewer(list, 0, p, loader, startEditing = action == Intent.ACTION_EDIT, onClose = { finish() })
+                if (isView && list.size == 1) {
+                    ExternalHost(lib, p, list[0], loader, edit = action == Intent.ACTION_EDIT, onClose = { finish() })
+                } else {
+                    Ambient(p) { Viewer(list, 0, p, loader, onClose = { finish() }) }
                 }
             } else {
                 LumenApp(lib, p, intent.type, onPick, loader)
