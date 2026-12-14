@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** Pengaturan tampilan yang bisa dikustom pengguna. */
@@ -16,6 +17,8 @@ class Prefs(ctx: Context) {
     var corner by mutableIntStateOf(sp.getInt("corner", 24)); private set
     var cols by mutableIntStateOf(sp.getInt("cols", 3)); private set
     var realism by mutableFloatStateOf(sp.getFloat("realism", 0.75f)); private set
+    var autoThumb by mutableStateOf(sp.getBoolean("autoThumb", false)); private set
+    var autoLive by mutableStateOf(sp.getBoolean("autoLive", true)); private set
 
     fun ubahTheme(v: Int) { theme = v; sp.edit().putInt("theme", v).apply() }
     fun ubahAccent(v: Int) { accent = v; sp.edit().putInt("accent", v).apply() }
@@ -23,4 +26,6 @@ class Prefs(ctx: Context) {
     fun ubahCorner(v: Int) { corner = v; sp.edit().putInt("corner", v).apply() }
     fun ubahCols(v: Int) { cols = v; sp.edit().putInt("cols", v).apply() }
     fun ubahRealism(v: Float) { realism = v; sp.edit().putFloat("realism", v).apply() }
+    fun ubahAutoThumb(v: Boolean) { autoThumb = v; sp.edit().putBoolean("autoThumb", v).apply() }
+    fun ubahAutoLive(v: Boolean) { autoLive = v; sp.edit().putBoolean("autoLive", v).apply() }
 }
