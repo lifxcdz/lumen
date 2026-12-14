@@ -16,9 +16,9 @@ class Prefs(ctx: Context) {
     var corner by mutableIntStateOf(sp.getInt("corner", 24)); private set
     var cols by mutableIntStateOf(sp.getInt("cols", 3)); private set
 
-    fun setTheme(v: Int) { theme = v; sp.edit().putInt("theme", v).apply() }
-    fun setAccent(v: Int) { accent = v; sp.edit().putInt("accent", v).apply() }
-    fun setGlass(v: Float) { glass = v; sp.edit().putFloat("glass", v).apply() }
-    fun setCorner(v: Int) { corner = v; sp.edit().putInt("corner", v).apply() }
-    fun setCols(v: Int) { cols = v; sp.edit().putInt("cols", v).apply() }
+    fun ubahTheme(v: Int) { theme = v; sp.edit().putInt("theme", v).apply() }
+    fun ubahAccent(v: Int) { accent = v; sp.edit().putInt("accent", v).apply() }
+    fun ubahGlass(v: Float) { glass = v; sp.edit().putFloat("glass", v).apply() }
+    fun ubahCorner(v: Int) { corner = v; sp.edit().putInt("corner", v).apply() }
+    fun ubahCols(v: Int) { cols = v; sp.edit().putInt("cols", v).apply() }
 }
