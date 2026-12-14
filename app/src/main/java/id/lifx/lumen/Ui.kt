@@ -714,12 +714,14 @@ fun LiquidPreview(p: Prefs, fg: Color) {
     val painter = painterResource(R.drawable.scenery)
     BoxWithConstraints(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(p.corner.dp))) {
         Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val fullW = maxWidth
+        val fullH = maxHeight
         val blurMod = if (Build.VERSION.SDK_INT >= 31) Modifier.blur((2f + 3f * r).dp, BlurredEdgeTreatment.Unbounded) else Modifier
         Glass(p, Modifier.align(Alignment.Center).size(250.dp, 96.dp), radius = 30.dp) {
             // salinan latar ukuran penuh, otomatis terpusat sejajar dengan latar asli, lalu diperbesar
             Image(
                 painter, null,
-                Modifier.requiredSize(maxWidth, maxHeight)
+                Modifier.requiredSize(fullW, fullH)
                     .graphicsLayer { scaleX = 1.10f; scaleY = 1.10f; transformOrigin = TransformOrigin.Center }
                     .then(blurMod),
                 contentScale = ContentScale.Crop,
