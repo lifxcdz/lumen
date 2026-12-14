@@ -34,13 +34,16 @@ class Library(private val ctx: Context) {
         val list = withContext(Dispatchers.IO) { query() }
         items = list
         loading = false
-        if (!detect) return
-        withContext(Dispatchers.IO) {
-            list.filter { m ->
-                val n = m.name.lowercase()
-                !m.isVideo && m.pair == null && (n.endsWith(".jpg") || n.endsWith(".jpeg"))
-            }.forEach { if (isMotion(ctx, it.uri)) motion[it.id] = true }
-        }
+    }
+
+    private val checked = HashSet<Long>()
+
+    /** Cek Motion Photo satu foto (sekali saja). Dipanggil hanya untuk foto yang terlihat di layar. */
+    suspend fun detect(m: Media) {
+        if (m.isVideo || m.pair != null || !checked.add(m.id)) return
+        val n = m.name.lowercase()
+        if (!(n.endsWith(".jpg") || n.endsWith(".jpeg"))) return
+        if (withContext(Dispatchers.IO) { isMotion(ctx, m.uri) }) motion[m.id] = true
     }
 
     private fun query(): List<Media> {
