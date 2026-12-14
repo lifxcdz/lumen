@@ -29,11 +29,12 @@ class Library(private val ctx: Context) {
     /** id foto yang ternyata Motion Photo (video tertanam di dalam JPEG). */
     val motion = mutableStateMapOf<Long, Boolean>()
 
-    suspend fun load() {
+    suspend fun load(detect: Boolean = true) {
         loading = true
         val list = withContext(Dispatchers.IO) { query() }
         items = list
         loading = false
+        if (!detect) return
         withContext(Dispatchers.IO) {
             list.filter { m ->
                 val n = m.name.lowercase()
