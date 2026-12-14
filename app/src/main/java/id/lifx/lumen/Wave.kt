@@ -1,15 +1,15 @@
 package id.lifx.lumen
 
-import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -20,61 +20,69 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-private class Drop(val pos: Offset, val t0: Long)
+import kotlinx.coroutines.launch
+import kotlin.math.hypot
 
 /**
- * Gelombang cahaya putih: muncul di titik sentuh, lalu menjalar ke sekitarnya.
- * Saat jari digeser, gelombang baru terus muncul mengikuti arah gesekan.
+ * Gelombang cahaya putih yang lembut.
+ * - Muncul di titik sentuh, melebar halus sampai batas elemen (sudut terjauh), tepinya memudar.
+ * - Saat jari digeser TIDAK muncul gelombang baru: satu gelombang yang sama mengikuti jari dengan gerak halus.
+ * - Saat jari dilepas, gelombang memudar pelan sampai hilang.
  * Tidak mengonsumsi sentuhan, jadi klik tetap berjalan normal.
+ * (Parameter maxRadius dipertahankan agar pemanggil lama tetap jalan; jangkauan selalu sampai batas elemen.)
  */
-fun Modifier.waveTouch(maxRadius: Dp = 140.dp, duration: Int = 800, color: Color = Color.White): Modifier = composed {
-    val drops = remember { mutableStateListOf<Drop>() }
-    var now by remember { mutableLongStateOf(0L) }
-
-    LaunchedEffect(drops.size) {
-        while (drops.isNotEmpty()) {
-            withFrameMillis { now = SystemClock.uptimeMillis() }
-            drops.removeAll { now - it.t0 > duration }
-        }
-    }
+fun Modifier.waveTouch(@Suppress("UNUSED_PARAMETER") maxRadius: Dp = 0.dp, color: Color = Color.White): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    val center = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val grow = remember { Animatable(0f) }   // 0..1: seberapa lebar gelombang
+    val level = remember { Animatable(0f) }  // 0..1: seberapa terlihat
 
     this
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                now = SystemClock.uptimeMillis()
-                drops.add(Drop(down.position, now))
-                var last = down.position
+                scope.launch {
+                    center.snapTo(down.position)
+                    grow.snapTo(0f)
+                    level.snapTo(0.01f)
+                    launch { grow.animateTo(1f, tween(800, easing = FastOutSlowInEasing)) }
+                    launch { level.animateTo(1f, tween(140)) }
+                }
                 do {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
                     val c = ev.changes.firstOrNull()
-                    if (c != null && c.pressed && (c.position - last).getDistance() > 30f) {
-                        now = SystemClock.uptimeMillis()
-                        drops.add(Drop(c.position, now))
-                        last = c.position
-                        if (drops.size > 24) drops.removeAt(0)
+                    if (c != null && c.pressed) {
+                        // satu gelombang yang sama, bergerak halus menyusul jari
+                        scope.launch {
+                            center.animateTo(c.position, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow))
+                        }
                     }
                 } while (ev.changes.any { it.pressed })
+                scope.launch { level.animateTo(0f, tween(600)) }
             }
         }
         .drawWithContent {
             drawContent()
-            val maxPx = maxRadius.toPx()
-            drops.forEach { d ->
-                val age = ((now - d.t0).toFloat() / duration).coerceIn(0f, 1f)
-                val e = 1f - (1f - age) * (1f - age) * (1f - age)
-                val r = (maxPx * 0.12f + maxPx * e).coerceAtLeast(1f)
-                val a = 1f - age
+            val lv = level.value
+            if (lv > 0.005f) {
+                val c = center.value
+                val far = maxOf(
+                    hypot(c.x, c.y),
+                    hypot(size.width - c.x, c.y),
+                    hypot(c.x, size.height - c.y),
+                    hypot(size.width - c.x, size.height - c.y),
+                )
+                val r = (far * grow.value).coerceAtLeast(1f)
+                // makin lebar makin tipis, jadi memudar halus menuju batas
+                val a = lv * (1f - 0.6f * grow.value)
                 drawCircle(
                     Brush.radialGradient(
-                        0f to color.copy(alpha = 0.18f * a),
-                        0.55f to color.copy(alpha = 0.10f * a),
-                        0.86f to color.copy(alpha = 0.50f * a),
+                        0f to color.copy(alpha = 0.26f * a),
+                        0.5f to color.copy(alpha = 0.13f * a),
                         1f to Color.Transparent,
-                        center = d.pos, radius = r,
+                        center = c, radius = r,
                     ),
-                    radius = r, center = d.pos,
+                    radius = r, center = c,
                 )
             }
         }
