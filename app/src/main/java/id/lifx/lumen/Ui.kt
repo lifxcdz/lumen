@@ -1,6 +1,15 @@
 package id.lifx.lumen
 
 import android.Manifest
+import android.graphics.Typeface
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import android.app.Activity
 import android.app.RecoverableSecurityException
 import android.provider.MediaStore
@@ -100,6 +109,9 @@ val Accents = listOf(
     Color(0xFF7AA2FF), Color(0xFFFF7AB6), Color(0xFF5EEAD4), Color(0xFFFFB86B), Color(0xFFB794F6),
 )
 
+val FontTitle = FontFamily(Typeface.create("sans-serif-medium", Typeface.NORMAL))
+val FontLight = FontFamily(Typeface.create("sans-serif-light", Typeface.NORMAL))
+
 fun Prefs.accentColor() = Accents[accent.coerceIn(0, Accents.lastIndex)]
 fun Prefs.fg() = if (theme == 1) Color(0xFF10131A) else Color.White
 fun Prefs.bgColor() = when (theme) { 1 -> Color(0xFFEDF0F6); 2 -> Color.Black; else -> Color(0xFF0B0D12) }
@@ -110,62 +122,63 @@ fun rememberLoader(): ImageLoader {
     return remember { ImageLoader.Builder(ctx).components { add(VideoFrameDecoder.Factory()) }.build() }
 }
 
-/** Panel "liquid glass": makin tinggi realisme, makin banyak kilau, pantulan, dan tepi tebal. */
+/**
+ * Panel "liquid glass": badan tembus pandang, tepi tebal yang lembut (tanpa garis keras),
+ * pantulan permukaan, kilau cahaya, dan kedalaman di sisi bawah supaya terasa 3D seperti air.
+ */
 @Composable
 fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, content: @Composable BoxScope.() -> Unit) {
     val light = p.theme == 1
     val r = p.realism
     val ac = p.accentColor()
     val shape = RoundedCornerShape(radius)
-    val a = if (light) p.glass + 0.35f else p.glass
+    val a = if (light) p.glass + 0.3f else p.glass
     Box(
         modifier
             .shadow(if (light) 10.dp else 0.dp, shape, clip = false, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
             .clip(shape)
-            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = (a + 0.1f).coerceAtMost(0.9f)), Color.White.copy(alpha = a * 0.45f))))
-            .drawBehind {
-                if (r > 0.02f) {
-                    // kilau diagonal
-                    drawRect(
-                        Brush.linearGradient(
-                            0f to Color.White.copy(alpha = 0.40f * r),
-                            0.30f to Color.White.copy(alpha = 0.07f * r),
-                            0.52f to Color.Transparent,
-                            1f to Color.White.copy(alpha = 0.12f * r),
-                            start = Offset.Zero, end = Offset(size.width, size.height),
-                        ),
-                    )
-                    // pantulan lembut di bagian atas
-                    drawRect(
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f * r), Color.Transparent), startY = 0f, endY = size.height * 0.45f),
-                        size = Size(size.width, size.height * 0.5f),
-                    )
-                    // cahaya aksen di bagian bawah (efek refraksi)
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, ac.copy(alpha = 0.22f * r)), startY = size.height * 0.55f, endY = size.height))
-                }
-            }
-            .border(
-                (1f + 0.8f * r).dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (light) 0.95f else 0.45f + 0.5f * r),
-                        Color.White.copy(alpha = 0.05f),
-                        Color.White.copy(alpha = if (light) 0.6f else 0.2f + 0.3f * r),
-                    ),
-                ),
-                shape,
-            )
+            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = (a + 0.04f).coerceAtMost(0.9f)), Color.White.copy(alpha = a * 0.5f))))
             .drawWithContent {
                 drawContent()
-                if (r > 0.05f) {
-                    // garis kilau tipis di dalam tepi atas: kesan kaca tebal
-                    val sw = 1.dp.toPx()
+                if (r > 0.02f) {
+                    val w = size.width
+                    val h = size.height
+                    val rad = radius.toPx().coerceAtMost(minOf(w, h) / 2f)
+                    // 1) tepi kaca tebal: beberapa lapis tipis berjenjang, jadi memudar lembut ke dalam
+                    val rim = Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.075f * r), Color.White.copy(alpha = 0.025f * r)),
+                        start = Offset.Zero, end = Offset(w, h),
+                    )
+                    floatArrayOf(14f, 10f, 6.5f, 3f).forEach { wd ->
+                        val sw = wd.dp.toPx()
+                        drawRoundRect(
+                            rim, topLeft = Offset(sw / 2, sw / 2), size = Size(w - sw, h - sw),
+                            cornerRadius = CornerRadius((rad - sw / 2).coerceAtLeast(0f)), style = Stroke(sw),
+                        )
+                    }
+                    // 2) pantulan permukaan (gloss) di bagian atas
+                    val inset = 5.dp.toPx()
                     drawRoundRect(
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f * r), Color.Transparent), startY = 0f, endY = size.height * 0.3f),
-                        topLeft = Offset(sw * 2, sw * 2),
-                        size = Size(size.width - sw * 4, size.height - sw * 4),
-                        cornerRadius = CornerRadius((radius.toPx() - sw * 2).coerceAtLeast(0f)),
-                        style = Stroke(sw),
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f * r), Color.White.copy(alpha = 0.02f * r)), startY = inset, endY = h * 0.5f),
+                        topLeft = Offset(inset, inset), size = Size(w - inset * 2, h * 0.45f),
+                        cornerRadius = CornerRadius((rad - inset).coerceAtLeast(0f)),
+                    )
+                    // 3) kilau cahaya kiri atas
+                    val c = Offset(w * 0.2f, h * 0.18f)
+                    val br = minOf(w, h) * 0.9f
+                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.30f * r), Color.Transparent), center = c, radius = br), radius = br, center = c)
+                    // 4) pantulan cahaya di dasar (kaustik) dan kedalaman di sisi kanan bawah
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, ac.copy(alpha = 0.14f * r), Color.White.copy(alpha = 0.16f * r)), startY = h * 0.6f, endY = h))
+                    drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.10f * r)), start = Offset(w * 0.4f, h * 0.4f), end = Offset(w, h)))
+                    // 5) garis tepi super tipis, nyaris tak terlihat
+                    val hw = 0.75f.dp.toPx()
+                    drawRoundRect(
+                        Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = 0.28f * r), Color.White.copy(alpha = 0.03f), Color.White.copy(alpha = 0.14f * r)),
+                            start = Offset.Zero, end = Offset(w, h),
+                        ),
+                        topLeft = Offset(hw / 2, hw / 2), size = Size(w - hw, h - hw),
+                        cornerRadius = CornerRadius((rad - hw / 2).coerceAtLeast(0f)), style = Stroke(hw),
                     )
                 }
             },
@@ -241,8 +254,8 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
     val all = remember(lib.items, pickType) {
         lib.items.filter {
             when {
-                pickType?.startsWith("image/") == true -> !it.isVideo
-                pickType?.startsWith("video/") == true -> it.isVideo
+                pickType?.contains("image") == true -> !it.isVideo
+                pickType?.contains("video") == true -> it.isVideo
                 else -> true
             }
         }
@@ -265,10 +278,10 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
                     }
                 }
             }
-            tab == 0 -> Grid(all, p, "Foto", lib.loading, loader, lib.motion) { i -> open(all, i) }
+            tab == 0 -> Grid(all, p, "Foto", lib.loading, loader, lib.motion, viewer != null) { i -> open(all, i) }
             tab == 1 && album != null -> {
                 val list = all.filter { it.album == album }
-                Grid(list, p, album ?: "", false, loader, lib.motion) { i -> open(list, i) }
+                Grid(list, p, album ?: "", false, loader, lib.motion, viewer != null) { i -> open(list, i) }
             }
             tab == 1 -> Albums(all, p, loader) { album = it }
             else -> SettingsScreen(p)
@@ -308,7 +321,17 @@ fun NavBar(p: Prefs, tab: Int, onTab: (Int) -> Unit, modifier: Modifier) {
 // ---------- Grid foto & album ----------
 
 @Composable
-fun Grid(items: List<Media>, p: Prefs, title: String, loading: Boolean, loader: ImageLoader, motion: Map<Long, Boolean>, onOpen: (Int) -> Unit) {
+fun Grid(items: List<Media>, p: Prefs, title: String, loading: Boolean, loader: ImageLoader, motion: Map<Long, Boolean>, paused: Boolean, onOpen: (Int) -> Unit) {
+    val gridState = rememberLazyGridState()
+    // Video & foto Live yang terlihat di layar diputar otomatis (maks. 3 sekaligus), berhenti saat digulir
+    val playing by remember(items, paused) {
+        derivedStateOf {
+            if (paused || gridState.isScrollInProgress) emptySet<Long>()
+            else gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                items.getOrNull(info.index)?.takeIf { it.isVideo || it.pair != null || motion[it.id] == true }?.id
+            }.take(3).toSet()
+        }
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text(title, color = p.fg(), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(20.dp, 16.dp, 20.dp, 8.dp))
         if (items.isEmpty()) {
@@ -316,19 +339,20 @@ fun Grid(items: List<Media>, p: Prefs, title: String, loading: Boolean, loader: 
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(p.cols),
+            state = gridState,
             contentPadding = PaddingValues(start = 6.dp, end = 6.dp, bottom = 120.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             itemsIndexed(items, key = { _, m -> m.id }) { i, m ->
-                Cell(m, p, loader, m.pair != null || motion[m.id] == true) { onOpen(i) }
+                Cell(m, p, loader, m.pair != null || motion[m.id] == true, m.id in playing) { onOpen(i) }
             }
         }
     }
 }
 
 @Composable
-fun Cell(m: Media, p: Prefs, loader: ImageLoader, live: Boolean, onClick: () -> Unit) {
+fun Cell(m: Media, p: Prefs, loader: ImageLoader, live: Boolean, autoplay: Boolean, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val shape = RoundedCornerShape((p.corner / 2.5f).dp)
     Box(Modifier.aspectRatio(1f).clip(shape).waveTouch(110.dp).background(Color(0x22808080)).clickable(onClick = onClick)) {
@@ -337,6 +361,7 @@ fun Cell(m: Media, p: Prefs, loader: ImageLoader, live: Boolean, onClick: () -> 
             imageLoader = loader, contentDescription = null,
             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
         )
+        if (autoplay) ThumbPlayer(m)
         if (m.isVideo) {
             Chip(p, Modifier.align(Alignment.BottomStart).padding(6.dp)) {
                 Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(12.dp))
@@ -347,6 +372,18 @@ fun Cell(m: Media, p: Prefs, loader: ImageLoader, live: Boolean, onClick: () -> 
             LiveBadge(p, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
     }
+}
+
+/** Pemutar mini di thumbnail: tanpa suara, berulang, mengisi kotak. */
+@Composable
+fun ThumbPlayer(m: Media) {
+    val ctx = LocalContext.current
+    val src by produceState<Uri?>(if (m.isVideo) m.uri else m.pair, m) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { extractMotion(ctx, m.uri) }?.let { Uri.fromFile(it) }
+        }
+    }
+    src?.let { VideoView(it, controller = false, muted = true, loop = true, zoom = true, modifier = Modifier.fillMaxSize()) }
 }
 
 @Composable
@@ -503,7 +540,7 @@ fun Viewer(list: List<Media>, start: Int, p: Prefs, loader: ImageLoader, startEd
                 }
             }
         }
-        editing?.let { m -> Editor(m, p, onClose = { editing = null }, onSaved = onChanged) }
+        editing?.let { m -> if (m.isVideo) VideoEditor(m, p, onClose = { editing = null }, onSaved = onChanged) else Editor(m, p, onClose = { editing = null }, onSaved = onChanged) }
     }
 }
 
@@ -577,13 +614,20 @@ fun LiveVideo(m: Media, onEnd: () -> Unit) {
     src?.let { VideoView(it, controller = false, onEnd = onEnd, modifier = Modifier.fillMaxSize()) }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
-fun VideoView(uri: Uri, controller: Boolean, modifier: Modifier = Modifier, onEnd: () -> Unit = {}) {
+fun VideoView(
+    uri: Uri, controller: Boolean, modifier: Modifier = Modifier, onEnd: () -> Unit = {},
+    muted: Boolean = false, loop: Boolean = false, zoom: Boolean = false,
+) {
     val ctx = LocalContext.current
     var ready by remember(uri) { mutableStateOf(false) }
     val exo = remember(uri) {
         ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(uri)); prepare(); playWhenReady = true
+            setMediaItem(MediaItem.fromUri(uri))
+            repeatMode = if (loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+            volume = if (muted) 0f else 1f
+            prepare(); playWhenReady = true
         }
     }
     DisposableEffect(exo) {
@@ -600,6 +644,7 @@ fun VideoView(uri: Uri, controller: Boolean, modifier: Modifier = Modifier, onEn
             (LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView).apply {
                 player = exo
                 useController = controller
+                if (zoom) resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             }
         },
         update = { it.player = exo },
@@ -619,17 +664,7 @@ fun SettingsScreen(p: Prefs) {
     ) {
         Text("Setelan", color = fg, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(4.dp, 16.dp, 4.dp, 12.dp))
 
-        Box(
-            Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(p.corner.dp))
-                .background(Brush.linearGradient(listOf(ac, Color(0xFF8E5BFF), Color(0xFFFF6BA8)))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Glass(p, Modifier.width(230.dp).height(84.dp)) {
-                Box(Modifier.fillMaxSize().waveTouch(150.dp), contentAlignment = Alignment.Center) {
-                    Text("Pratinjau kaca cair", color = fg, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
+        LiquidPreview(p, fg)
 
         SectionLabel("Tema", fg)
         Glass(p, Modifier.fillMaxWidth(), radius = 22.dp) {
@@ -668,26 +703,74 @@ fun SettingsScreen(p: Prefs) {
         }
 
         SectionLabel("Tentang", fg)
-        val about = listOf(
-            "Lumen adalah aplikasi galeri untuk Android dengan tampilan kaca cair (liquid glass) bergaya iOS. Semua foto dan video di HP kamu tampil dalam grid yang rapi, dan album disusun dengan tata letak bervariasi: ada yang lebar, ada yang kotak.",
-            "Lumen bisa membaca Live Photo, yaitu foto yang menyimpan video pendek di dalamnya (Motion Photo Android, atau pasangan foto dan video bernama sama seperti HEIC dan MOV dari iPhone). Foto Live diputar otomatis saat dibuka, dan bisa diputar lagi dengan menahan foto.",
-            "Hampir semua tampilan bisa kamu atur: tema gelap, terang, atau AMOLED, warna aksen, tingkat realisme dan transparansi kaca, kebulatan sudut, serta jumlah kolom grid. Setiap sentuhan pada menu memunculkan gelombang cahaya putih yang menjalar mengikuti gesekan jarimu.",
-            "Kamu juga bisa mengedit foto langsung di Lumen: filter, kecerahan, kontras, saturasi, kehangatan, potong, putar, dan balik. Hasilnya disimpan sebagai salinan baru, jadi foto aslinya aman. Foto yang tidak dibutuhkan bisa dihapus dari aplikasi ini.",
-            "Lumen juga muncul di menu Bagikan, di pilihan Buka dengan, dan sebagai pemilih foto di aplikasi lain. Jadi dari aplikasi mana pun, foto bisa langsung dibuka, diedit, atau dihapus di sini.",
-        )
-        Glass(p, Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Lumen", color = fg, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
-                Text("Galeri kaca cair", color = fg.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(18.dp))
-                about.forEach {
-                    Text(it, color = fg.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(12.dp))
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("by lifx", color = ac, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text("Versi 1.0", color = fg.copy(alpha = 0.55f), fontSize = 12.sp, textAlign = TextAlign.Center)
+        AboutCard(p)
+    }
+}
+
+/** Pratinjau kaca di atas foto pemandangan. Isi kaca = salinan latar yang diperbesar (efek lensa air). */
+@Composable
+fun LiquidPreview(p: Prefs, fg: Color) {
+    val r = p.realism
+    val painter = painterResource(R.drawable.scenery)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(p.corner.dp))) {
+        Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val blurMod = if (Build.VERSION.SDK_INT >= 31) Modifier.blur((2f + 3f * r).dp, BlurredEdgeTreatment.Unbounded) else Modifier
+        Glass(p, Modifier.align(Alignment.Center).size(250.dp, 96.dp), radius = 30.dp) {
+            // salinan latar ukuran penuh, otomatis terpusat sejajar dengan latar asli, lalu diperbesar
+            Image(
+                painter, null,
+                Modifier.requiredSize(maxWidth, maxHeight)
+                    .graphicsLayer { scaleX = 1.10f; scaleY = 1.10f; transformOrigin = TransformOrigin.Center }
+                    .then(blurMod),
+                contentScale = ContentScale.Crop,
+            )
+            Box(Modifier.fillMaxSize().waveTouch(150.dp), contentAlignment = Alignment.Center) {
+                Text("Liquid Glass", color = Color.White, fontFamily = FontTitle, fontSize = 20.sp, letterSpacing = 1.sp)
             }
+        }
+    }
+}
+
+@Composable
+fun AboutCard(p: Prefs) {
+    val fg = p.fg()
+    val ac = p.accentColor()
+    val sections = listOf(
+        "GALERI & ALBUM" to "Semua foto dan video tampil rapi dalam grid. Album disusun dengan tata letak bervariasi, ada yang lebar dan ada yang kotak, supaya lebih enak dipandang.",
+        "LIVE PHOTO & VIDEO" to "Foto Live (Motion Photo Android atau pasangan HEIC + MOV dari iPhone) dan video diputar otomatis langsung di thumbnail saat layar berhenti digulir. Di layar penuh, foto Live diputar otomatis dan bisa diputar ulang dengan menahan fotonya.",
+        "TAMPILAN KUSTOM" to "Pilih tema gelap, terang, atau AMOLED, warna aksen, tingkat realisme kaca, transparansi, kebulatan sudut, dan jumlah kolom. Setiap sentuhan menghasilkan gelombang cahaya lembut yang mengikuti jarimu.",
+        "EDIT & HAPUS" to "Edit foto dengan filter, kecerahan, kontras, saturasi, kehangatan, potong, putar, dan balik. Edit video dengan potong durasi, bisukan suara, putar, dan filter. Semua hasil disimpan sebagai salinan baru, jadi file asli tetap aman.",
+        "GALERI DEFAULT" to "Jadikan Lumen galeri utama di HP kamu. Foto dari kamera, file manager, atau menu Bagikan terbuka di sini, lengkap dengan geser ke foto lain di album yang sama.",
+    )
+    Glass(p, Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(76.dp)) {
+                drawCircle(Brush.linearGradient(listOf(ac, Color(0xFFB06CFF))), radius = size.minDimension / 2)
+                drawCircle(Color.White.copy(alpha = 0.35f), radius = size.minDimension * 0.30f)
+                drawCircle(Color.White, radius = size.minDimension * 0.12f)
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Lumen", color = fg, fontFamily = FontTitle, fontSize = 34.sp, letterSpacing = 2.sp, textAlign = TextAlign.Center)
+            Text("Galeri kaca cair", color = fg.copy(alpha = 0.7f), fontFamily = FontLight, fontSize = 15.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.clip(RoundedCornerShape(50)).background(ac.copy(alpha = 0.18f)).padding(horizontal = 14.dp, vertical = 4.dp)) {
+                Text("Versi 1.1", color = ac, fontFamily = FontTitle, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(26.dp))
+            sections.forEachIndexed { i, (title, body) ->
+                if (i > 0) {
+                    Box(Modifier.fillMaxWidth(0.25f).height(1.dp).background(fg.copy(alpha = 0.15f)))
+                    Spacer(Modifier.height(20.dp))
+                }
+                Text(title, color = ac, fontFamily = FontTitle, fontSize = 12.sp, letterSpacing = 1.8.sp, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text(body, color = fg.copy(alpha = 0.9f), fontFamily = FontLight, fontSize = 14.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(20.dp))
+            }
+            Box(Modifier.fillMaxWidth(0.25f).height(1.dp).background(fg.copy(alpha = 0.15f)))
+            Spacer(Modifier.height(18.dp))
+            Text("Dibuat oleh", color = fg.copy(alpha = 0.6f), fontFamily = FontLight, fontSize = 12.sp, textAlign = TextAlign.Center)
+            Text("lifx", color = ac, fontFamily = FontTitle, fontSize = 28.sp, letterSpacing = 3.sp, textAlign = TextAlign.Center)
         }
     }
 }
@@ -704,4 +787,31 @@ fun SliderRow(label: String, value: String, v: Float, range: ClosedFloatingPoint
         Text(value, color = fg.copy(alpha = 0.6f), fontSize = 14.sp)
     }
     Slider(v, onChange, valueRange = range, steps = steps, colors = SliderDefaults.colors(thumbColor = ac, activeTrackColor = ac, inactiveTrackColor = fg.copy(alpha = 0.2f)))
+}
+
+
+/** Saat Lumen dipakai sebagai galeri default: buka foto dari aplikasi lain, tapi bisa digeser ke foto lain di album yang sama. */
+@Composable
+fun ExternalHost(lib: Library, p: Prefs, first: Media, loader: ImageLoader, edit: Boolean, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!edit && first.uri.authority == MediaStore.AUTHORITY && hasPerm(ctx)) {
+            try { lib.load(false) } catch (_: Exception) {}
+        }
+        ready = true
+    }
+    Ambient(p) {
+        if (ready) {
+            val (list, start) = remember {
+                val idx = lib.items.indexOfFirst { it.uri == first.uri || it.pair == first.uri }
+                if (idx >= 0) {
+                    val album = lib.items[idx].album
+                    val l = lib.items.filter { it.album == album }
+                    l to l.indexOfFirst { it.id == lib.items[idx].id }.coerceAtLeast(0)
+                } else listOf(first) to 0
+            }
+            Viewer(list, start, p, loader, startEditing = edit, onClose = onClose)
+        }
+    }
 }
