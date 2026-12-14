@@ -78,22 +78,27 @@ fun colorArray(bright: Float, contrast: Float, sat: Float, warm: Float): FloatAr
     return cm.array
 }
 
-fun loadBitmap(ctx: Context, uri: Uri, max: Int): Bitmap? = try {
-    if (Build.VERSION.SDK_INT >= 28) {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { d, info, _ ->
-            val s = maxOf(1, maxOf(info.size.width, info.size.height) / max)
-            d.setTargetSampleSize(s)
-            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
-    } else {
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
-        val s = maxOf(1, maxOf(o.outWidth, o.outHeight) / max)
-        ctx.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s })
-        }
+private fun decodeLegacy(ctx: Context, uri: Uri, max: Int): Bitmap? = try {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+    val s = maxOf(1, maxOf(o.outWidth, o.outHeight) / max)
+    ctx.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s })
     }
 } catch (e: Throwable) { null }
+
+fun loadBitmap(ctx: Context, uri: Uri, max: Int): Bitmap? {
+    if (Build.VERSION.SDK_INT >= 28) {
+        try {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { d, info, _ ->
+                val s = maxOf(1, maxOf(info.size.width, info.size.height) / max)
+                d.setTargetSampleSize(s)
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } catch (e: Throwable) { /* lanjut ke cara cadangan */ }
+    }
+    return decodeLegacy(ctx, uri, max)
+}
 
 fun transformBmp(b: Bitmap, rot: Int, flip: Boolean): Bitmap {
     if (rot == 0 && !flip) return b
@@ -162,7 +167,11 @@ fun Editor(m: Media, p: Prefs, onClose: () -> Unit, onSaved: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var src by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(m.uri) { src = withContext(Dispatchers.IO) { loadBitmap(ctx, m.uri, 2048) } }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(m.uri) {
+        src = withContext(Dispatchers.IO) { loadBitmap(ctx, m.uri, 2048) }
+        if (src == null) failed = true
+    }
 
     var bright by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(1f) }
@@ -207,7 +216,7 @@ fun Editor(m: Media, p: Prefs, onClose: () -> Unit, onSaved: () -> Unit) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                 val v = view
                 if (v == null) {
-                    Text("Memuat…", color = Color.White.copy(alpha = 0.7f))
+                    Text(if (failed) "Foto ini tidak bisa dimuat untuk diedit" else "Memuat…", color = Color.White.copy(alpha = 0.7f))
                 } else {
                     val t = target ?: (v.width.toFloat() / v.height)
                     val boxR = maxWidth.value / maxHeight.value
