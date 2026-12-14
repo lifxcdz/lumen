@@ -461,7 +461,7 @@ fun SettingsScreen(p: Prefs) {
                     Box(
                         Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
                             .background(if (sel) ac.copy(alpha = 0.3f) else Color.Transparent)
-                            .clickable { p.setTheme(i) }.padding(vertical = 10.dp),
+                            .clickable { p.ubahTheme(i) }.padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) { Text(t, color = fg, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) }
                 }
@@ -474,7 +474,7 @@ fun SettingsScreen(p: Prefs) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).background(c)
                         .border(if (p.accent == i) 3.dp else 0.dp, fg, CircleShape)
-                        .clickable { p.setAccent(i) },
+                        .clickable { p.ubahAccent(i) },
                 )
             }
         }
@@ -482,9 +482,9 @@ fun SettingsScreen(p: Prefs) {
         SectionLabel("Tampilan", fg)
         Glass(p, Modifier.fillMaxWidth(), radius = 22.dp) {
             Column(Modifier.padding(16.dp)) {
-                SliderRow("Kaca (transparansi)", "${(p.glass * 100).toInt()}%", p.glass, 0.04f..0.4f, 0, fg, ac) { p.setGlass(it) }
-                SliderRow("Sudut membulat", "${p.corner}dp", p.corner.toFloat(), 8f..36f, 0, fg, ac) { p.setCorner(it.toInt()) }
-                SliderRow("Kolom grid", "${p.cols}", p.cols.toFloat(), 2f..5f, 2, fg, ac) { p.setCols(it.toInt()) }
+                SliderRow("Kaca (transparansi)", "${(p.glass * 100).toInt()}%", p.glass, 0.04f..0.4f, 0, fg, ac) { p.ubahGlass(it) }
+                SliderRow("Sudut membulat", "${p.corner}dp", p.corner.toFloat(), 8f..36f, 0, fg, ac) { p.ubahCorner(it.toInt()) }
+                SliderRow("Kolom grid", "${p.cols}", p.cols.toFloat(), 2f..5f, 2, fg, ac) { p.ubahCols(it.toInt()) }
             }
         }
 
