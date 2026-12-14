@@ -10,6 +10,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,7 +73,9 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.VideoFrameDecoder
 import coil.request.ImageRequest
+import android.view.LayoutInflater
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 // ---------- Tema & kaca ----------
@@ -342,9 +346,9 @@ fun Viewer(list: List<Media>, start: Int, p: Prefs, loader: ImageLoader, onClose
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { list[it].id }) { page ->
-            Page(list[page], p, loader, onZoom = { zoomed = it }, onTap = { chrome = !chrome })
+            Page(list[page], p, loader, active = pager.currentPage == page, onZoom = { zoomed = it }, onTap = { chrome = !chrome })
         }
-        AnimatedVisibility(chrome, Modifier.align(Alignment.TopStart)) {
+        AnimatedVisibility(chrome, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(), exit = fadeOut()) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 GlassButton(p, onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = Color.White) }
                 GlassButton(p, { share(ctx, list[pager.currentPage]) }) { Icon(Icons.Rounded.Share, "Bagikan", tint = Color.White) }
@@ -354,7 +358,7 @@ fun Viewer(list: List<Media>, start: Int, p: Prefs, loader: ImageLoader, onClose
 }
 
 @Composable
-fun Page(m: Media, p: Prefs, loader: ImageLoader, onZoom: (Boolean) -> Unit, onTap: () -> Unit) {
+fun Page(m: Media, p: Prefs, loader: ImageLoader, active: Boolean, onZoom: (Boolean) -> Unit, onTap: () -> Unit) {
     val ctx = LocalContext.current
     if (m.isVideo) {
         VideoView(m.uri, controller = true, modifier = Modifier.fillMaxSize())
@@ -364,6 +368,10 @@ fun Page(m: Media, p: Prefs, loader: ImageLoader, onZoom: (Boolean) -> Unit, onT
         if (!value) value = withContext(Dispatchers.IO) { isMotion(ctx, m.uri) }
     }
     var playing by remember { mutableStateOf(false) }
+    // Foto Live diputar otomatis saat halaman aktif
+    LaunchedEffect(live, active) {
+        if (live && active) { delay(350); playing = true } else playing = false
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var off by remember { mutableStateOf(Offset.Zero) }
 
@@ -422,6 +430,7 @@ fun LiveVideo(m: Media, onEnd: () -> Unit) {
 @Composable
 fun VideoView(uri: Uri, controller: Boolean, modifier: Modifier = Modifier, onEnd: () -> Unit = {}) {
     val ctx = LocalContext.current
+    var ready by remember(uri) { mutableStateOf(false) }
     val exo = remember(uri) {
         ExoPlayer.Builder(ctx).build().apply {
             setMediaItem(MediaItem.fromUri(uri)); prepare(); playWhenReady = true
@@ -430,11 +439,22 @@ fun VideoView(uri: Uri, controller: Boolean, modifier: Modifier = Modifier, onEn
     DisposableEffect(exo) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) onEnd() }
+            override fun onRenderedFirstFrame() { ready = true }
         }
         exo.addListener(l)
         onDispose { exo.removeListener(l); exo.release() }
     }
-    AndroidView(factory = { PlayerView(it).apply { player = exo; useController = controller } }, modifier = modifier)
+    // Transparan sampai frame pertama siap, supaya foto tidak berubah hitam
+    AndroidView(
+        factory = { c ->
+            (LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView).apply {
+                player = exo
+                useController = controller
+            }
+        },
+        update = { it.player = exo },
+        modifier = modifier.alpha(if (ready) 1f else 0f),
+    )
 }
 
 // ---------- Setelan & Tentang ----------
