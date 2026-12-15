@@ -154,7 +154,7 @@ suspend fun saveEdited(ctx: Context, uri: Uri, rot: Int, flip: Boolean, target: 
 @Composable
 fun Pill(text: String, sel: Boolean, ac: Color, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(50)).waveTouch(90.dp)
+        Modifier.jellyPress(0.9f).clip(RoundedCornerShape(50)).waveTouch(90.dp)
             .background(if (sel) ac.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.10f))
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {

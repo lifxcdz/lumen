@@ -46,6 +46,15 @@ class Library(private val ctx: Context) {
         if (withContext(Dispatchers.IO) { isMotion(ctx, m.uri) }) motion[m.id] = true
     }
 
+    /** Cek semua foto (dipakai saat filter Live dibuka). Bisa dibatalkan kapan saja. */
+    suspend fun detectAll() {
+        val snap = items
+        for (m in snap) {
+            detect(m)
+            kotlinx.coroutines.yield()
+        }
+    }
+
     private fun query(): List<Media> {
         val imgs = mutableListOf<Media>()
         val vids = mutableListOf<Media>()
