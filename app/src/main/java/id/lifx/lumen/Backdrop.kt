@@ -34,7 +34,7 @@ fun rememberBackdrop(version: () -> Int): Backdrop {
     return remember(layer) { Backdrop(layer) { v() } }
 }
 
-fun Modifier.recordBackdrop(bd: Backdrop): Modifier = this
+fun Modifier.recordBackdrop(bd: Backdrop, enabled: Boolean = true): Modifier = if (!enabled) this else this
     .onGloballyPositioned { bd.origin = it.positionInRoot() }
     .drawWithContent {
         bd.layer.record {

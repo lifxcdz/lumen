@@ -166,11 +166,11 @@ fun rememberLoader(): ImageLoader {
 @Composable
 fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, strength: Float = 1f, content: @Composable BoxScope.() -> Unit) {
     val light = p.theme == 1
-    val r = p.realism * strength
+    val r = p.realismEff * strength
     val ac = p.accentColor()
     val shape = RoundedCornerShape(radius)
     val bd = LocalBackdrop.current
-    val real = bd != null && Build.VERSION.SDK_INT >= 31
+    val real = bd != null && p.blurOn
     var pos by remember { mutableStateOf(Offset.Zero) }
     val a = (if (light) p.glass + 0.3f else p.glass) * (0.5f + 0.5f * strength)
     val tintA = if (real) a * 0.6f else a
@@ -412,7 +412,7 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
     }
 
     Ambient(p) {
-        Box(Modifier.fillMaxSize().nestedScroll(nav).recordBackdrop(bd)) {
+        Box(Modifier.fillMaxSize().nestedScroll(nav).recordBackdrop(bd, p.blurOn)) {
             when {
                 !granted -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                     Glass(p, Modifier.fillMaxWidth().clickable { launcher.launch(PERMS) }) {
@@ -610,7 +610,7 @@ fun Grid(
     // Putar otomatis di thumbnail: hanya jika saklar aktif, maks. 3, berhenti saat digulir
     val playing by remember(entries, paused) {
         derivedStateOf {
-            if (paused || !p.autoThumb || gridState.isScrollInProgress) emptySet<Long>()
+            if (paused || !p.autoThumbOn || gridState.isScrollInProgress) emptySet<Long>()
             else gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
                 (entries.getOrNull(info.index) as? GridEntry.Photo)?.m
                     ?.takeIf { it.isVideo || it.pair != null || motion[it.id] == true }?.id
@@ -915,7 +915,7 @@ fun Viewer(
                 }
                 .background(Color.Black),
         ) {
-            Box(Modifier.fillMaxSize().recordBackdrop(bd)) {
+            Box(Modifier.fillMaxSize().recordBackdrop(bd, p.blurOn)) {
                 HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { items[it].id }) { page ->
                     Page(
                         items[page], p, loader, active = pager.currentPage == page,
@@ -987,8 +987,8 @@ fun Page(
         if (!value) value = withContext(Dispatchers.IO) { isMotion(ctx, m.uri) }
     }
     var playing by remember { mutableStateOf(false) }
-    LaunchedEffect(live, active, p.autoLive) {
-        if (live && active && p.autoLive) { delay(350); playing = true } else playing = false
+    LaunchedEffect(live, active, p.autoLiveOn) {
+        if (live && active && p.autoLiveOn) { delay(350); playing = true } else playing = false
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var off by remember { mutableStateOf(Offset.Zero) }
@@ -1148,10 +1148,45 @@ fun SettingsScreen(p: Prefs, scroll: ScrollState) {
             }
         }
 
+        SectionLabel("Performa", fg)
+        Glass(p, Modifier.fillMaxWidth(), radius = 22.dp) {
+            Column(Modifier.padding(5.dp)) {
+                Row(Modifier.waveTouch(120.dp)) {
+                    listOf("Otomatis", "Hemat", "Seimbang", "Penuh").forEachIndexed { i, t ->
+                        val sel = p.perfMode == i
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                                .background(if (sel) ac.copy(alpha = 0.3f) else Color.Transparent)
+                                .clickable { p.ubahPerfMode(i) }.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(t, color = fg, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) }
+                    }
+                }
+                val d = p.device
+                val note = when {
+                    p.perfMode == 0 -> "Otomatis: HP ini terbaca ${p.tier.label.lowercase()} (RAM ${ramText(d.ramBytes)}, ${d.androidName}, layar ${d.refreshHz} Hz)."
+                    else -> "Dipilih manual: ${p.tier.label.lowercase()}."
+                }
+                val effect = when (p.tier) {
+                    Tier.LOW -> "Blur kaca dan putar otomatis dimatikan, kaca dibuat sederhana."
+                    Tier.MID -> "Blur kaca lebih ringan, putar otomatis di thumbnail dimatikan."
+                    Tier.FULL -> if (d.blurSupported) "Semua efek aktif sesuai pengaturanmu." else "Semua efek aktif, kecuali blur kaca (butuh Android 12 ke atas)."
+                }
+                Text(
+                    note + " " + effect,
+                    color = fg.copy(alpha = 0.65f), fontSize = 12.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(start = 11.dp, end = 11.dp, top = 10.dp, bottom = 8.dp),
+                )
+            }
+        }
+
         SectionLabel("Tampilan", fg)
         Glass(p, Modifier.fillMaxWidth(), radius = 22.dp) {
             Column(Modifier.padding(16.dp)) {
                 SliderRow("Realisme kaca (kiri sederhana, kanan sangat realistis)", "${(p.realism * 100).toInt()}%", p.realism, 0f..1f, 0, fg, ac) { p.ubahRealism(it) }
+                if (p.realismEff < p.realism - 0.005f) {
+                    Text("Dibatasi mode ${p.tier.label.lowercase()} menjadi ${(p.realismEff * 100).toInt()}%.", color = fg.copy(alpha = 0.55f), fontSize = 12.sp)
+                }
                 SliderRow("Kaca (transparansi)", "${(p.glass * 100).toInt()}%", p.glass, 0.04f..0.4f, 0, fg, ac) { p.ubahGlass(it) }
                 SliderRow("Sudut membulat", "${p.corner}dp", p.corner.toFloat(), 8f..36f, 0, fg, ac) { p.ubahCorner(it.toInt()) }
                 SliderRow("Kolom grid", "${p.cols}", p.cols.toFloat(), 2f..5f, 2, fg, ac) { p.ubahCols(it.toInt()) }
@@ -1163,24 +1198,67 @@ fun SettingsScreen(p: Prefs, scroll: ScrollState) {
             Column(Modifier.padding(16.dp)) {
                 ToggleRow("Video & foto Live di thumbnail", "Putar sendiri di grid. Matikan jika terasa berat.", p.autoThumb, fg, ac) { p.ubahAutoThumb(it) }
                 ToggleRow("Foto Live di layar penuh", "Putar otomatis saat dibuka. Tetap bisa ditahan untuk memutar.", p.autoLive, fg, ac) { p.ubahAutoLive(it) }
+                if ((p.autoThumb && !p.autoThumbOn) || (p.autoLive && !p.autoLiveOn)) {
+                    Text("Sebagian putar otomatis ditahan oleh mode ${p.tier.label.lowercase()}. Ubah di bagian Performa.", color = fg.copy(alpha = 0.55f), fontSize = 12.sp)
+                }
             }
         }
+
+        SectionLabel("Info perangkat", fg)
+        DeviceInfoCard(p)
 
         SectionLabel("Tentang", fg)
         AboutCard(p)
     }
 }
 
+private fun ramText(bytes: Long): String = "%.1f GB".format(Locale.forLanguageTag("id"), bytes / 1_073_741_824.0)
+
+@Composable
+fun DeviceInfoCard(p: Prefs) {
+    val ctx = LocalContext.current
+    val fg = p.fg()
+    val d = p.device
+    // sisa penyimpanan dibaca ulang tiap Setelan dibuka
+    val free = remember { d.freeStorage() }
+    val total = remember { d.totalStorage() }
+    fun size(b: Long) = android.text.format.Formatter.formatFileSize(ctx, b)
+    val blur = when {
+        !d.blurSupported -> "Tidak didukung (butuh Android 12 ke atas)"
+        p.blurOn -> "Didukung dan aktif"
+        else -> "Didukung, dimatikan oleh mode ${p.tier.label.lowercase()}"
+    }
+    Glass(p, Modifier.fillMaxWidth(), radius = 22.dp) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            InfoRow("Model", d.model, fg)
+            InfoRow("Android", d.androidName, fg)
+            InfoRow("RAM", ramText(d.ramBytes), fg)
+            InfoRow("Layar", "${d.refreshHz} Hz", fg)
+            InfoRow("Penyimpanan kosong", if (free >= 0 && total > 0) "${size(free)} dari ${size(total)}" else "Tidak terbaca", fg)
+            InfoRow("Blur kaca", blur, fg)
+        }
+    }
+}
+
+@Composable
+fun InfoRow(label: String, value: String, fg: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = fg.copy(alpha = 0.65f), fontSize = 14.sp)
+        Spacer(Modifier.width(16.dp))
+        Text(value, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+    }
+}
+
 /** Pratinjau kaca di atas foto pemandangan. Isi kaca = salinan latar yang diperbesar (efek lensa air). */
 @Composable
 fun LiquidPreview(p: Prefs, fg: Color) {
-    val r = p.realism
+    val r = p.realismEff
     val painter = painterResource(R.drawable.scenery)
     BoxWithConstraints(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(p.corner.dp))) {
         Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         val fullW = maxWidth
         val fullH = maxHeight
-        val blurMod = if (Build.VERSION.SDK_INT >= 31) Modifier.blur((2f + 3f * r).dp, BlurredEdgeTreatment.Unbounded) else Modifier
+        val blurMod = if (p.blurOn) Modifier.blur((2f + 3f * r).dp, BlurredEdgeTreatment.Unbounded) else Modifier
         Glass(p, Modifier.align(Alignment.Center).size(250.dp, 96.dp), radius = 30.dp) {
             // salinan latar ukuran penuh, otomatis terpusat sejajar dengan latar asli, lalu diperbesar
             Image(
