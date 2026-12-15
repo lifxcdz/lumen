@@ -13,11 +13,12 @@ class Prefs(ctx: Context) {
 
     var theme by mutableIntStateOf(sp.getInt("theme", 0)); private set      // 0 gelap, 1 terang, 2 amoled
     var accent by mutableIntStateOf(sp.getInt("accent", 0)); private set
-    var glass by mutableFloatStateOf(sp.getFloat("glass", 0.16f)); private set
+    var glass by mutableFloatStateOf(sp.getFloat("glass", 0.12f)); private set
     var corner by mutableIntStateOf(sp.getInt("corner", 24)); private set
     var cols by mutableIntStateOf(sp.getInt("cols", 3)); private set
-    var realism by mutableFloatStateOf(sp.getFloat("realism", 0.75f)); private set
+    var realism by mutableFloatStateOf(sp.getFloat("realism", 0.6f)); private set
     var autoThumb by mutableStateOf(sp.getBoolean("autoThumb", false)); private set
+    var favs by mutableStateOf<Set<String>>(sp.getStringSet("fav", emptySet())?.toSet() ?: emptySet()); private set
     var autoLive by mutableStateOf(sp.getBoolean("autoLive", true)); private set
 
     fun ubahTheme(v: Int) { theme = v; sp.edit().putInt("theme", v).apply() }
@@ -27,5 +28,11 @@ class Prefs(ctx: Context) {
     fun ubahCols(v: Int) { cols = v; sp.edit().putInt("cols", v).apply() }
     fun ubahRealism(v: Float) { realism = v; sp.edit().putFloat("realism", v).apply() }
     fun ubahAutoThumb(v: Boolean) { autoThumb = v; sp.edit().putBoolean("autoThumb", v).apply() }
+    fun isFav(id: Long): Boolean = favs.contains(id.toString())
+    fun toggleFav(id: Long) {
+        val k = id.toString()
+        favs = if (favs.contains(k)) favs - k else favs + k
+        sp.edit().putStringSet("fav", HashSet(favs)).apply()
+    }
     fun ubahAutoLive(v: Boolean) { autoLive = v; sp.edit().putBoolean("autoLive", v).apply() }
 }
