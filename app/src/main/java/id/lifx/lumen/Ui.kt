@@ -1,6 +1,29 @@
 package id.lifx.lumen
 
 import android.Manifest
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.unit.toOffset
+import androidx.compose.ui.unit.toSize
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.abs
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.Switch
@@ -137,21 +160,21 @@ fun rememberLoader(): ImageLoader {
 
 /**
  * Panel "liquid glass". Jika ada [LocalBackdrop] (Android 12+): latar di belakangnya diburamkan dan
- * diperbesar sedikit seperti lensa air. Di atasnya ada tepi tebal lembut, pantulan permukaan,
- * kilau cahaya, dan kedalaman supaya terasa 3D. Tanpa backdrop: tampilan gradien biasa.
+ * diperbesar sedikit seperti lensa air. [strength] mengatur seberapa banyak warna putih/kilau
+ * (menu memakai nilai lebih kecil supaya tidak terlalu putih).
  */
 @Composable
-fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, content: @Composable BoxScope.() -> Unit) {
+fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, strength: Float = 1f, content: @Composable BoxScope.() -> Unit) {
     val light = p.theme == 1
-    val r = p.realism
+    val r = p.realism * strength
     val ac = p.accentColor()
     val shape = RoundedCornerShape(radius)
     val bd = LocalBackdrop.current
     val real = bd != null && Build.VERSION.SDK_INT >= 31
     var pos by remember { mutableStateOf(Offset.Zero) }
-    val a = if (light) p.glass + 0.3f else p.glass
+    val a = (if (light) p.glass + 0.3f else p.glass) * (0.5f + 0.5f * strength)
     val tintA = if (real) a * 0.6f else a
-    val tint = Brush.linearGradient(listOf(Color.White.copy(alpha = (tintA + 0.04f).coerceAtMost(0.9f)), Color.White.copy(alpha = tintA * 0.5f)))
+    val tint = Brush.linearGradient(listOf(Color.White.copy(alpha = (tintA + 0.03f).coerceAtMost(0.9f)), Color.White.copy(alpha = tintA * 0.45f)))
     Box(
         modifier
             .shadow(if (light) 10.dp else 0.dp, shape, clip = false, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
@@ -165,18 +188,18 @@ fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, con
                 val inset = 5.dp.toPx()
                 val hw = 0.75f.dp.toPx()
                 val rim = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.075f * r), Color.White.copy(alpha = 0.025f * r)),
+                    listOf(Color.White.copy(alpha = 0.055f * r), Color.White.copy(alpha = 0.02f * r)),
                     start = Offset.Zero, end = Offset(w, h),
                 )
                 val gloss = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.26f * r), Color.White.copy(alpha = 0.02f * r)),
+                    listOf(Color.White.copy(alpha = 0.18f * r), Color.White.copy(alpha = 0.015f * r)),
                     startY = inset, endY = h * 0.5f,
                 )
                 val c = Offset(w * 0.2f, h * 0.18f)
                 val br = minOf(w, h) * 0.9f
-                val spec = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.30f * r), Color.Transparent), center = c, radius = br)
+                val spec = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.20f * r), Color.Transparent), center = c, radius = br)
                 val caustic = Brush.verticalGradient(
-                    listOf(Color.Transparent, ac.copy(alpha = 0.14f * r), Color.White.copy(alpha = 0.16f * r)),
+                    listOf(Color.Transparent, ac.copy(alpha = 0.12f * r), Color.White.copy(alpha = 0.08f * r)),
                     startY = h * 0.6f, endY = h,
                 )
                 val depth = Brush.linearGradient(
@@ -184,13 +207,12 @@ fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, con
                     start = Offset(w * 0.4f, h * 0.4f), end = Offset(w, h),
                 )
                 val hair = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.28f * r), Color.White.copy(alpha = 0.03f), Color.White.copy(alpha = 0.14f * r)),
+                    listOf(Color.White.copy(alpha = 0.20f * r), Color.White.copy(alpha = 0.02f), Color.White.copy(alpha = 0.10f * r)),
                     start = Offset.Zero, end = Offset(w, h),
                 )
                 onDrawWithContent {
                     drawContent()
                     if (r > 0.02f) {
-                        // tepi kaca tebal: lapis tipis berjenjang, memudar lembut ke dalam (tanpa garis keras)
                         floatArrayOf(14f, 10f, 6.5f, 3f).forEach { wd ->
                             val sw = wd.dp.toPx()
                             drawRoundRect(
@@ -198,16 +220,13 @@ fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, con
                                 cornerRadius = CornerRadius((rad - sw / 2).coerceAtLeast(0f)), style = Stroke(sw),
                             )
                         }
-                        // pantulan permukaan
                         drawRoundRect(
                             gloss, topLeft = Offset(inset, inset), size = Size(w - inset * 2, h * 0.45f),
                             cornerRadius = CornerRadius((rad - inset).coerceAtLeast(0f)),
                         )
-                        // kilau cahaya kiri atas, kaustik dasar, dan kedalaman
                         drawCircle(spec, radius = br, center = c)
                         drawRect(caustic)
                         drawRect(depth)
-                        // garis tepi super tipis
                         drawRoundRect(
                             hair, topLeft = Offset(hw / 2, hw / 2), size = Size(w - hw, h - hw),
                             cornerRadius = CornerRadius((rad - hw / 2).coerceAtLeast(0f)), style = Stroke(hw),
@@ -217,7 +236,6 @@ fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, con
             },
     ) {
         if (real && bd != null) {
-            // lapis 1: salinan latar yang diburamkan + diperbesar (lensa)
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer {
@@ -231,7 +249,6 @@ fun Glass(p: Prefs, modifier: Modifier = Modifier, radius: Dp = p.corner.dp, con
                         }
                     },
             )
-            // lapis 2: warna kaca
             Box(Modifier.matchParentSize().background(tint))
         }
         content()
@@ -291,6 +308,14 @@ val PERMS: Array<String> = when {
 
 fun hasPerm(ctx: Context) = PERMS.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
 
+data class ViewerReq(val list: List<Media>, val index: Int, val origin: Rect?, val grid: LazyGridState?)
+
+/** Posisi thumbnail (di layar) berdasarkan kunci item grid. */
+fun gridRect(state: LazyGridState, root: Offset, key: Any): Rect? {
+    val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return null
+    return Rect(root + info.offset.toOffset(), info.size.toSize())
+}
+
 @Composable
 fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?, loader: ImageLoader) {
     val ctx = LocalContext.current
@@ -302,7 +327,13 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
 
     var tab by remember { mutableIntStateOf(0) }
     var album by remember { mutableStateOf<String?>(null) }
-    var viewer by remember { mutableStateOf<Pair<List<Media>, Int>?>(null) }
+    var viewer by remember { mutableStateOf<ViewerReq?>(null) }
+    var filter by remember { mutableIntStateOf(0) }
+    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val navVisible = remember { mutableStateOf(true) }
+    val gridRoot = remember { mutableStateOf(Offset.Zero) }
+    val selecting = selected.isNotEmpty()
 
     val all = remember(lib.items, pickType) {
         lib.items.filter {
@@ -313,9 +344,29 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
             }
         }
     }
+    val shown = remember(all, filter, p.favs, lib.motion.size) {
+        when (filter) {
+            1 -> all.filter { it.pair != null || lib.motion[it.id] == true }
+            2 -> all.filter { it.isVideo }
+            3 -> all.filter { p.isFav(it.id) }
+            else -> all
+        }
+    }
+    LaunchedEffect(filter) { if (filter == 1) lib.detectAll() }
+    LaunchedEffect(tab) { navVisible.value = true; selected = emptySet() }
+
+    // Nav bar sembunyi saat menggulir ke bawah, muncul lagi saat menggulir ke atas
+    val nav = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -12f) navVisible.value = false else if (available.y > 12f) navVisible.value = true
+                return Offset.Zero
+            }
+        }
+    }
 
     BackHandler(enabled = album != null && tab == 1) { album = null }
-    BackHandler(enabled = viewer != null) { viewer = null }
+    BackHandler(enabled = selecting) { selected = emptySet() }
 
     val photoState = rememberLazyGridState()
     val albumState = rememberLazyGridState()
@@ -329,49 +380,136 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
             settingsScroll.value
     }
 
-    Ambient(p) {
-        val open: (List<Media>, Int) -> Unit = { list, i ->
-            if (onPick != null) onPick(list[i].uri) else viewer = list to i
+    fun toggle(m: Media) {
+        if (onPick == null) selected = if (m.id in selected) selected - m.id else selected + m.id
+    }
+    val open: (List<Media>, Int, Rect?, LazyGridState?) -> Unit = { list, i, rect, g ->
+        if (onPick != null) onPick(list[i].uri) else viewer = ViewerReq(list, i, rect, g)
+    }
+
+    val delLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) {
+            selected = emptySet()
+            scope.launch { lib.load() }
         }
-        Box(Modifier.fillMaxSize().recordBackdrop(bd)) {
-        when {
-            !granted -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Glass(p, Modifier.fillMaxWidth().clickable { launcher.launch(PERMS) }) {
-                    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Izinkan akses foto & video", color = p.fg(), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Ketuk untuk memberi izin", color = p.fg().copy(alpha = 0.7f), fontSize = 14.sp)
+    }
+    fun deleteSelected() {
+        val uris = lib.items.filter { it.id in selected }.flatMap { listOfNotNull(it.uri, it.pair) }
+        if (uris.isEmpty()) return
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                delLauncher.launch(IntentSenderRequest.Builder(MediaStore.createDeleteRequest(ctx.contentResolver, uris).intentSender).build())
+            } else {
+                var fail = 0
+                uris.forEach { try { ctx.contentResolver.delete(it, null, null) } catch (e: Exception) { fail++ } }
+                if (fail > 0) Toast.makeText(ctx, "Sebagian gagal dihapus", Toast.LENGTH_SHORT).show()
+                selected = emptySet()
+                scope.launch { lib.load() }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "Gagal menghapus", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Ambient(p) {
+        Box(Modifier.fillMaxSize().nestedScroll(nav).recordBackdrop(bd)) {
+            when {
+                !granted -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                    Glass(p, Modifier.fillMaxWidth().clickable { launcher.launch(PERMS) }) {
+                        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Izinkan akses foto & video", color = p.fg(), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Ketuk untuk memberi izin", color = p.fg().copy(alpha = 0.7f), fontSize = 14.sp)
+                        }
                     }
                 }
+                tab == 0 -> Grid(
+                    shown, p, "Foto", lib.loading, loader, lib, photoState, viewer != null, selected,
+                    filterBar = { FilterBar(p, filter) { filter = it } },
+                    emptyText = when (filter) { 1 -> "Belum ada foto Live"; 2 -> "Belum ada video"; 3 -> "Belum ada favorit"; else -> null },
+                    onRoot = { gridRoot.value = it }, onToggle = { toggle(it) },
+                    onOpen = { i, r -> open(shown, i, r, photoState) },
+                )
+                tab == 1 && album != null -> {
+                    val list = all.filter { it.album == album }
+                    Grid(
+                        list, p, album ?: "", false, loader, lib, albumState, viewer != null, selected,
+                        filterBar = null, emptyText = null,
+                        onRoot = { gridRoot.value = it }, onToggle = { toggle(it) },
+                        onOpen = { i, r -> open(list, i, r, albumState) },
+                    )
+                }
+                tab == 1 -> Albums(all, p, loader, albumsListState) { album = it }
+                else -> SettingsScreen(p, settingsScroll)
             }
-            tab == 0 -> Grid(all, p, "Foto", lib.loading, loader, lib, photoState, viewer != null) { i -> open(all, i) }
-            tab == 1 && album != null -> {
-                val list = all.filter { it.album == album }
-                Grid(list, p, album ?: "", false, loader, lib, albumState, viewer != null) { i -> open(list, i) }
-            }
-            tab == 1 -> Albums(all, p, loader, albumsListState) { album = it }
-            else -> SettingsScreen(p, settingsScroll)
-        }
         }
         CompositionLocalProvider(LocalBackdrop provides bd) {
-            NavBar(p, tab, { tab = it; album = null }, Modifier.align(Alignment.BottomCenter))
+            if (selecting) {
+                SelectionBar(
+                    p, selected.size,
+                    onShare = { shareMany(ctx, lib.items.filter { it.id in selected }) },
+                    onDelete = { if (Build.VERSION.SDK_INT >= 30) deleteSelected() else confirmDelete = true },
+                    onClear = { selected = emptySet() },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            } else {
+                NavBar(p, tab, { tab = it; album = null }, navVisible.value, Modifier.align(Alignment.BottomCenter))
+            }
         }
-        viewer?.let { (list, i) -> Viewer(list, i, p, loader, onChanged = { scope.launch { lib.load() } }, onClose = { viewer = null }) }
+        viewer?.let { v ->
+            Viewer(
+                v.list, v.index, p, loader,
+                origin = v.origin,
+                originFor = { m -> v.grid?.let { g -> gridRect(g, gridRoot.value, m.id) } },
+                onChanged = { scope.launch { lib.load() } },
+                onClose = { viewer = null },
+            )
+        }
+        if (confirmDelete) {
+            ConfirmDialog(p, "Hapus ${selected.size} item?", "Hapus", onCancel = { confirmDelete = false }, onOk = { confirmDelete = false; deleteSelected() })
+        }
     }
 }
 
 @Composable
-fun NavBar(p: Prefs, tab: Int, onTab: (Int) -> Unit, modifier: Modifier) {
+fun ConfirmDialog(p: Prefs, text: String, okLabel: String, onCancel: () -> Unit, onOk: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { onCancel() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Glass(p, Modifier.padding(32.dp), radius = 28.dp) {
+            Column(Modifier.background(Color.Black.copy(alpha = 0.3f)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Pill("Batal", false, p.accentColor(), onCancel)
+                    Pill(okLabel, true, p.accentColor(), onOk)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NavBar(p: Prefs, tab: Int, onTab: (Int) -> Unit, visible: Boolean, modifier: Modifier) {
     val fg = p.fg()
     val ac = p.accentColor()
+    val hide by animateFloatAsState(if (visible) 0f else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "nav")
     val entries = listOf("Foto" to Icons.Rounded.PhotoLibrary, "Album" to Icons.Rounded.Folder, "Setelan" to Icons.Rounded.Tune)
-    Glass(p, modifier.navigationBarsPadding().padding(bottom = 12.dp), radius = 32.dp) {
-        Row(Modifier.waveTouch(170.dp).padding(6.dp)) {
+    Glass(
+        p,
+        modifier.graphicsLayer { translationY = hide * (size.height + 72.dp.toPx()); alpha = 1f - 0.7f * hide }
+            .navigationBarsPadding().padding(bottom = 12.dp),
+        radius = 32.dp, strength = 0.65f,
+    ) {
+        Row(Modifier.waveTouch().padding(6.dp)) {
             entries.forEachIndexed { i, (label, icon) ->
                 val sel = i == tab
                 Row(
-                    Modifier.clip(RoundedCornerShape(26.dp))
-                        .background(if (sel) ac.copy(alpha = 0.28f) else Color.Transparent)
+                    Modifier.jellyPress(0.88f)
+                        .animateContentSize(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(if (sel) ac.copy(alpha = 0.26f) else Color.Transparent)
                         .clickable { onTab(i) }
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -387,50 +525,160 @@ fun NavBar(p: Prefs, tab: Int, onTab: (Int) -> Unit, modifier: Modifier) {
     }
 }
 
-// ---------- Grid foto & album ----------
-
 @Composable
-fun Grid(items: List<Media>, p: Prefs, title: String, loading: Boolean, loader: ImageLoader, lib: Library, gridState: LazyGridState, paused: Boolean, onOpen: (Int) -> Unit) {
-    val motion = lib.motion
-    // Cek Motion Photo hanya untuk foto yang sedang terlihat (hemat baca file, tidak berat)
-    LaunchedEffect(items, gridState) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.map { it.index } }.collectLatest { idxs ->
-            idxs.forEach { i -> items.getOrNull(i)?.let { lib.detect(it) } }
+fun SelectionBar(p: Prefs, count: Int, onShare: () -> Unit, onDelete: () -> Unit, onClear: () -> Unit, modifier: Modifier) {
+    val fg = p.fg()
+    Glass(p, modifier.navigationBarsPadding().padding(bottom = 12.dp), radius = 32.dp, strength = 0.65f) {
+        Row(Modifier.waveTouch().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionBtn(Icons.Rounded.Close, "", fg) { onClear() }
+            Text("$count dipilih", color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 6.dp))
+            ActionBtn(Icons.Rounded.Share, "Bagikan", fg) { onShare() }
+            ActionBtn(Icons.Rounded.Delete, "Hapus", fg) { onDelete() }
         }
     }
-    // Putar otomatis di thumbnail: hanya jika saklar di Setelan aktif, maks. 3, berhenti saat digulir
-    val playing by remember(items, paused) {
+}
+
+@Composable
+fun FilterBar(p: Prefs, filter: Int, onFilter: (Int) -> Unit) {
+    val fg = p.fg()
+    val ac = p.accentColor()
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf("Semua", "Live", "Video", "Favorit").forEachIndexed { i, t ->
+            val sel = filter == i
+            Box(
+                Modifier.jellyPress(0.9f).clip(RoundedCornerShape(50))
+                    .background(if (sel) ac.copy(alpha = 0.30f) else fg.copy(alpha = 0.08f))
+                    .clickable { onFilter(i) }.padding(horizontal = 16.dp, vertical = 7.dp),
+            ) {
+                Text(t, color = if (sel) fg else fg.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium)
+            }
+        }
+    }
+}
+
+// ---------- Grid foto & album ----------
+
+sealed class GridEntry {
+    data class Header(val label: String) : GridEntry()
+    data class Photo(val m: Media, val idx: Int) : GridEntry()
+}
+
+fun dayLabel(ms: Long): String {
+    val d = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+    val today = LocalDate.now()
+    val diff = ChronoUnit.DAYS.between(d, today)
+    val loc = Locale("id", "ID")
+    return when {
+        diff == 0L -> "Hari ini"
+        diff == 1L -> "Kemarin"
+        d.year == today.year -> d.format(DateTimeFormatter.ofPattern("d MMMM", loc))
+        else -> d.format(DateTimeFormatter.ofPattern("d MMMM yyyy", loc))
+    }
+}
+
+fun buildEntries(items: List<Media>): List<GridEntry> {
+    val out = ArrayList<GridEntry>(items.size + 32)
+    var last = ""
+    items.forEachIndexed { i, m ->
+        val label = dayLabel(m.date)
+        if (label != last) { out += GridEntry.Header(label); last = label }
+        out += GridEntry.Photo(m, i)
+    }
+    return out
+}
+
+@Composable
+fun Grid(
+    items: List<Media>, p: Prefs, title: String, loading: Boolean, loader: ImageLoader, lib: Library,
+    gridState: LazyGridState, paused: Boolean, selected: Set<Long>,
+    filterBar: (@Composable () -> Unit)?, emptyText: String?,
+    onRoot: (Offset) -> Unit, onToggle: (Media) -> Unit, onOpen: (Int, Rect?) -> Unit,
+) {
+    val motion = lib.motion
+    val entries = remember(items) { buildEntries(items) }
+    var root by remember { mutableStateOf(Offset.Zero) }
+
+    // Cek Motion Photo hanya untuk foto yang sedang terlihat
+    LaunchedEffect(entries, gridState) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.map { it.index } }.collectLatest { idxs ->
+            idxs.forEach { i -> (entries.getOrNull(i) as? GridEntry.Photo)?.let { lib.detect(it.m) } }
+        }
+    }
+    // Putar otomatis di thumbnail: hanya jika saklar aktif, maks. 3, berhenti saat digulir
+    val playing by remember(entries, paused) {
         derivedStateOf {
             if (paused || !p.autoThumb || gridState.isScrollInProgress) emptySet<Long>()
             else gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
-                items.getOrNull(info.index)?.takeIf { it.isVideo || it.pair != null || motion[it.id] == true }?.id
+                (entries.getOrNull(info.index) as? GridEntry.Photo)?.m
+                    ?.takeIf { it.isVideo || it.pair != null || motion[it.id] == true }?.id
             }.take(3).toSet()
         }
     }
+    val selecting = selected.isNotEmpty()
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text(title, color = p.fg(), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(20.dp, 16.dp, 20.dp, 8.dp))
+        Text(title, color = p.fg(), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(20.dp, 16.dp, 20.dp, 6.dp))
+        filterBar?.invoke()
         if (items.isEmpty()) {
-            Text(if (loading) "Memuat…" else "Belum ada foto atau video", color = p.fg().copy(alpha = 0.6f), modifier = Modifier.padding(20.dp))
+            Text(if (loading) "Memuat…" else emptyText ?: "Belum ada foto atau video", color = p.fg().copy(alpha = 0.6f), modifier = Modifier.padding(20.dp))
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(p.cols),
             state = gridState,
+            modifier = Modifier.onGloballyPositioned { root = it.positionInRoot(); onRoot(root) },
             contentPadding = PaddingValues(start = 6.dp, end = 6.dp, bottom = 120.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            itemsIndexed(items, key = { _, m -> m.id }) { i, m ->
-                Cell(m, p, loader, m.pair != null || motion[m.id] == true, m.id in playing) { onOpen(i) }
+            items(
+                entries,
+                key = { e -> when (e) { is GridEntry.Header -> "h_" + e.label; is GridEntry.Photo -> e.m.id } },
+                span = { e -> GridItemSpan(if (e is GridEntry.Header) maxLineSpan else 1) },
+            ) { e ->
+                when (e) {
+                    is GridEntry.Header -> Text(
+                        e.label, color = p.fg(), fontFamily = FontTitle, fontSize = 15.sp,
+                        modifier = Modifier.padding(start = 10.dp, top = 16.dp, bottom = 6.dp),
+                    )
+                    is GridEntry.Photo -> {
+                        val m = e.m
+                        Cell(
+                            m, p, loader, m.pair != null || motion[m.id] == true, m.id in playing,
+                            selecting, m.id in selected, p.isFav(m.id),
+                            onTap = {
+                                if (selecting) onToggle(m) else onOpen(e.idx, gridRect(gridState, root, m.id))
+                            },
+                            onLong = { onToggle(m) },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-fun Cell(m: Media, p: Prefs, loader: ImageLoader, live: Boolean, autoplay: Boolean, onClick: () -> Unit) {
+fun Cell(
+    m: Media, p: Prefs, loader: ImageLoader, live: Boolean, autoplay: Boolean,
+    selecting: Boolean, selected: Boolean, fav: Boolean, onTap: () -> Unit, onLong: () -> Unit,
+) {
     val ctx = LocalContext.current
     val shape = RoundedCornerShape((p.corner / 2.5f).dp)
-    Box(Modifier.aspectRatio(1f).clip(shape).background(Color(0x22808080)).clickable(onClick = onClick)) {
+    val ac = p.accentColor()
+    val sel by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), label = "sel")
+    val tapNow by rememberUpdatedState(onTap)
+    val longNow by rememberUpdatedState(onLong)
+    Box(
+        Modifier.aspectRatio(1f)
+            .graphicsLayer { val k = 1f - 0.12f * sel; scaleX = k; scaleY = k }
+            .jellyPress(0.93f)
+            .clip(shape)
+            .background(Color(0x22808080))
+            .pointerInput(Unit) { detectTapGestures(onTap = { tapNow() }, onLongPress = { longNow() }) },
+    ) {
         AsyncImage(
             model = remember(m.uri) { ImageRequest.Builder(ctx).data(m.uri).size(360).build() },
             imageLoader = loader, contentDescription = null,
@@ -445,6 +693,20 @@ fun Cell(m: Media, p: Prefs, loader: ImageLoader, live: Boolean, autoplay: Boole
             }
         } else if (live) {
             LiveBadge(p, Modifier.align(Alignment.TopStart).padding(6.dp))
+        }
+        if (fav && !selecting) {
+            Icon(Icons.Rounded.Favorite, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(14.dp))
+        }
+        if (selected) Box(Modifier.fillMaxSize().border(3.dp, ac, shape))
+        if (selecting) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape)
+                    .background(if (selected) ac else Color.Black.copy(alpha = 0.25f))
+                    .border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+            }
         }
     }
 }
@@ -478,7 +740,7 @@ fun Albums(all: List<Media>, p: Prefs, loader: ImageLoader, gridState: LazyGridS
             itemsIndexed(albums, key = { _, e -> e.key }, span = { i, _ -> GridItemSpan(if (i % 3 == 0) 2 else 1) }) { i, e ->
                 val wide = i % 3 == 0
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(if (wide) 1.9f else 1f)
+                    Modifier.fillMaxWidth().aspectRatio(if (wide) 1.9f else 1f).jellyPress(0.95f)
                         .clip(RoundedCornerShape(p.corner.dp)).waveTouch(160.dp).clickable { onOpen(e.key) },
                 ) {
                     AsyncImage(
@@ -509,28 +771,48 @@ fun share(ctx: Context, m: Media) {
     ctx.startActivity(Intent.createChooser(i, null))
 }
 
+fun shareMany(ctx: Context, items: List<Media>) {
+    if (items.isEmpty()) return
+    val uris = ArrayList<Uri>(items.map { it.uri })
+    val i = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "*/*"
+        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(Intent.createChooser(i, null))
+}
+
 @Composable
 fun GlassButton(p: Prefs, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
-    Glass(p, Modifier.size(44.dp).clickable(onClick = onClick), radius = 22.dp) {
-        Box(Modifier.fillMaxSize().waveTouch(70.dp).background(Color.Black.copy(alpha = 0.25f)), contentAlignment = Alignment.Center, content = content)
+    Glass(p, Modifier.size(44.dp).jellyPress(0.85f).clickable(onClick = onClick), radius = 22.dp, strength = 0.8f) {
+        Box(Modifier.fillMaxSize().waveTouch().background(Color.Black.copy(alpha = 0.25f)), contentAlignment = Alignment.Center, content = content)
     }
 }
 
 @Composable
-fun ActionBtn(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun ActionBtn(icon: ImageVector, label: String, tint: Color = Color.White, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.jellyPress(0.9f).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)
+            .padding(horizontal = if (label.isEmpty()) 12.dp else 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, label, tint = Color.White)
-        Spacer(Modifier.width(8.dp))
-        Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Icon(icon, label, tint = tint)
+        if (label.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            Text(label, color = tint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        }
     }
 }
 
 @Composable
-fun Viewer(list: List<Media>, start: Int, p: Prefs, loader: ImageLoader, startEditing: Boolean = false, onChanged: () -> Unit = {}, onClose: () -> Unit) {
+fun Viewer(
+    list: List<Media>, start: Int, p: Prefs, loader: ImageLoader,
+    startEditing: Boolean = false, onChanged: () -> Unit = {},
+    origin: Rect? = null, originFor: (Media) -> Rect? = { null },
+    onClose: () -> Unit,
+) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf(list) }
     val pager = rememberPagerState(start) { items.size }
     var zoomed by remember { mutableStateOf(false) }
@@ -538,7 +820,26 @@ fun Viewer(list: List<Media>, start: Int, p: Prefs, loader: ImageLoader, startEd
     var editing by remember { mutableStateOf<Media?>(if (startEditing) list.getOrNull(start) else null) }
     var confirm by remember { mutableStateOf<Media?>(null) }
     var lastDeleted by remember { mutableStateOf<Media?>(null) }
+    val openT = remember { Animatable(0f) }
+    val dragY = remember { Animatable(0f) }
+    var rect by remember { mutableStateOf(origin) }
+    var closing by remember { mutableStateOf(false) }
     LaunchedEffect(pager.currentPage) { zoomed = false }
+    // buka: membesar dari thumbnail dengan pegas membal (jelly)
+    LaunchedEffect(Unit) { openT.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 170f)) }
+
+    // tutup: mengecil kembali ke thumbnail dengan pegas
+    fun closeNow() {
+        if (closing) return
+        closing = true
+        rect = items.getOrNull(pager.currentPage)?.let(originFor)
+        scope.launch {
+            launch { dragY.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
+            openT.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 260f))
+            onClose()
+        }
+    }
+    BackHandler(enabled = !closing) { closeNow() }
 
     fun finishDelete(m: Media) {
         items = items.filterNot { it.id == m.id }
@@ -579,64 +880,113 @@ fun Viewer(list: List<Media>, start: Int, p: Prefs, loader: ImageLoader, startEd
     val cur = items.getOrNull(pager.currentPage)
     val bd = rememberBackdrop { pager.currentPage * 1000 + (pager.currentPageOffsetFraction * 1000).toInt() }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.fillMaxSize().recordBackdrop(bd)) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { items[it].id }) { page ->
-                Page(items[page], p, loader, active = pager.currentPage == page, onZoom = { zoomed = it }, onTap = { chrome = !chrome })
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            val dim = 1f - (dragY.value / 1400f).coerceIn(0f, 0.7f)
+            drawRect(Color.Black.copy(alpha = (0.7f * openT.value.coerceIn(0f, 1f) * dim).coerceIn(0f, 1f)))
+        },
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    val t = openT.value
+                    val tc = t.coerceIn(0f, 1f)
+                    val rc = rect
+                    val drag = dragY.value
+                    val dragScale = 1f - (drag / 1800f).coerceIn(0f, 0.3f)
+                    if (rc != null && size.width > 0f) {
+                        val s0 = rc.width / size.width
+                        val s = (s0 + (1f - s0) * t) * dragScale
+                        scaleX = s
+                        scaleY = s
+                        translationX = (rc.center.x - size.width / 2f) * (1f - t)
+                        translationY = (rc.center.y - size.height / 2f) * (1f - t) + drag
+                        val bandH = rc.height / s0 + (size.height - rc.height / s0) * tc
+                        val visR = (p.corner / 2.5f * density) * (1f - tc)
+                        shape = BandShape(bandH, visR / s.coerceAtLeast(0.05f))
+                        clip = true
+                    } else {
+                        val s = (0.85f + 0.15f * t) * dragScale
+                        scaleX = s
+                        scaleY = s
+                        alpha = tc
+                        translationY = drag
+                    }
+                }
+                .background(Color.Black),
+        ) {
+            Box(Modifier.fillMaxSize().recordBackdrop(bd)) {
+                HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { items[it].id }) { page ->
+                    Page(
+                        items[page], p, loader, active = pager.currentPage == page,
+                        onZoom = { zoomed = it }, onTap = { chrome = !chrome },
+                        onDrag = { dy -> scope.launch { dragY.snapTo(dy.coerceAtLeast(0f)) } },
+                        onDragEnd = { dismiss ->
+                            if (dismiss) closeNow()
+                            else scope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 300f)) }
+                        },
+                    )
+                }
             }
-        }
-        CompositionLocalProvider(LocalBackdrop provides bd) {
-        AnimatedVisibility(chrome, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(), exit = fadeOut()) {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                GlassButton(p, onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = Color.White) }
-                GlassButton(p, { cur?.let { share(ctx, it) } }) { Icon(Icons.Rounded.Share, "Bagikan", tint = Color.White) }
-            }
-        }
-        if (cur != null) {
-            AnimatedVisibility(chrome, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-                Glass(p, Modifier.navigationBarsPadding().padding(bottom = 16.dp), radius = 30.dp) {
-                    Row(Modifier.waveTouch(120.dp).padding(horizontal = 8.dp, vertical = 6.dp)) {
-                        ActionBtn(Icons.Rounded.Edit, "Edit") { editing = cur }
-                        if (cur.uri.authority == MediaStore.AUTHORITY) {
-                            ActionBtn(Icons.Rounded.Delete, "Hapus") {
-                                if (Build.VERSION.SDK_INT >= 30) doDelete(cur) else confirm = cur
+            CompositionLocalProvider(LocalBackdrop provides bd) {
+                AnimatedVisibility(chrome, Modifier.align(Alignment.TopStart).fillMaxWidth(), enter = fadeIn(), exit = fadeOut()) {
+                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        GlassButton(p, { closeNow() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = Color.White) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GlassButton(p, { cur?.let { p.toggleFav(it.id) } }) {
+                                val fav = cur != null && p.isFav(cur.id)
+                                Icon(
+                                    if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorit",
+                                    tint = if (fav) Color(0xFFFF6B8A) else Color.White,
+                                )
+                            }
+                            GlassButton(p, { cur?.let { share(ctx, it) } }) { Icon(Icons.Rounded.Share, "Bagikan", tint = Color.White) }
+                        }
+                    }
+                }
+                if (cur != null) {
+                    AnimatedVisibility(chrome, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+                        Glass(p, Modifier.navigationBarsPadding().padding(bottom = 16.dp), radius = 30.dp, strength = 0.65f) {
+                            Row(Modifier.waveTouch().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                ActionBtn(Icons.Rounded.Edit, "Edit") { editing = cur }
+                                if (cur.uri.authority == MediaStore.AUTHORITY) {
+                                    ActionBtn(Icons.Rounded.Delete, "Hapus") {
+                                        if (Build.VERSION.SDK_INT >= 30) doDelete(cur) else confirm = cur
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        }
-        confirm?.let { m ->
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { confirm = null } }, contentAlignment = Alignment.Center) {
-                Glass(p, Modifier.padding(32.dp), radius = 28.dp) {
-                    Column(Modifier.background(Color.Black.copy(alpha = 0.3f)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Hapus foto ini?", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Pill("Batal", false, p.accentColor()) { confirm = null }
-                            Pill("Hapus", true, p.accentColor()) { confirm = null; doDelete(m) }
-                        }
-                    }
-                }
+            confirm?.let { m ->
+                ConfirmDialog(p, "Hapus foto ini?", "Hapus", onCancel = { confirm = null }, onOk = { confirm = null; doDelete(m) })
+            }
+            editing?.let { m ->
+                if (m.isVideo) VideoEditor(m, p, onClose = { editing = null }, onSaved = onChanged)
+                else Editor(m, p, onClose = { editing = null }, onSaved = onChanged)
             }
         }
-        editing?.let { m -> if (m.isVideo) VideoEditor(m, p, onClose = { editing = null }, onSaved = onChanged) else Editor(m, p, onClose = { editing = null }, onSaved = onChanged) }
     }
 }
 
 @Composable
-fun Page(m: Media, p: Prefs, loader: ImageLoader, active: Boolean, onZoom: (Boolean) -> Unit, onTap: () -> Unit) {
+fun Page(
+    m: Media, p: Prefs, loader: ImageLoader, active: Boolean,
+    onZoom: (Boolean) -> Unit, onTap: () -> Unit,
+    onDrag: (Float) -> Unit, onDragEnd: (Boolean) -> Unit,
+) {
     val ctx = LocalContext.current
     if (m.isVideo) {
         VideoView(m.uri, controller = true, modifier = Modifier.fillMaxSize())
         return
     }
+    val dragNow by rememberUpdatedState(onDrag)
+    val dragEndNow by rememberUpdatedState(onDragEnd)
     val live by produceState(m.pair != null, m) {
         if (!value) value = withContext(Dispatchers.IO) { isMotion(ctx, m.uri) }
     }
     var playing by remember { mutableStateOf(false) }
-    // Foto Live diputar otomatis saat halaman aktif
     LaunchedEffect(live, active, p.autoLive) {
         if (live && active && p.autoLive) { delay(350); playing = true } else playing = false
     }
@@ -665,15 +1015,36 @@ fun Page(m: Media, p: Prefs, loader: ImageLoader, active: Boolean, onZoom: (Bool
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
+                        var totalX = 0f
+                        var totalY = 0f
+                        var decided = false
+                        var vertical = false
                         do {
                             val ev = awaitPointerEvent()
                             if (ev.changes.size > 1 || scale > 1f) {
+                                decided = true
                                 scale = (scale * ev.calculateZoom()).coerceIn(1f, 5f)
                                 off = if (scale > 1f) off + ev.calculatePan() else Offset.Zero
                                 onZoom(scale > 1f)
                                 ev.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } else {
+                                val c = ev.changes.firstOrNull()
+                                if (c != null && c.pressed) {
+                                    val d = c.positionChange()
+                                    totalX += d.x
+                                    totalY += d.y
+                                    if (!decided && (abs(totalX) > 24f || abs(totalY) > 24f)) {
+                                        decided = true
+                                        vertical = totalY > 0f && abs(totalY) > abs(totalX) * 1.6f
+                                    }
+                                    if (vertical) {
+                                        c.consume()
+                                        dragNow(totalY)
+                                    }
+                                }
                             }
                         } while (ev.changes.any { it.pressed })
+                        if (vertical) dragEndNow(totalY > 240f)
                     }
                 }
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = off.x; translationY = off.y },
