@@ -674,7 +674,7 @@ fun Cell(
     Box(
         Modifier.aspectRatio(1f)
             .graphicsLayer { val k = 1f - 0.12f * sel; scaleX = k; scaleY = k }
-            .jellyPress(0.93f)
+            .jellyPress(0.7f, dip = 0.6f, bounce = 0.2f)
             .clip(shape)
             .background(Color(0x22808080))
             .pointerInput(Unit) { detectTapGestures(onTap = { tapNow() }, onLongPress = { longNow() }) },

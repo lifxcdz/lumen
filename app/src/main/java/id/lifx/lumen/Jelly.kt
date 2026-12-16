@@ -23,13 +23,18 @@ import kotlinx.coroutines.launch
 
 /**
  * Animasi tekan "jelly/gummy": mengecil saat ditekan, lalu membal beberapa kali saat dilepas.
+ * [dip] (0..1): seberapa pudar saat paling kecil, jadi terkesan menghilang lalu muncul lagi di tempatnya.
+ * [bounce]: makin kecil makin membal saat dilepas.
  * Tidak mengonsumsi sentuhan. Jika jari bergeser jauh (menggulir), langsung kembali normal.
  */
-fun Modifier.jellyPress(pressedScale: Float = 0.9f): Modifier = composed {
+fun Modifier.jellyPress(pressedScale: Float = 0.9f, dip: Float = 0f, bounce: Float = 0.3f): Modifier = composed {
     val scope = rememberCoroutineScope()
     val s = remember { Animatable(1f) }
     this
-        .graphicsLayer { scaleX = s.value; scaleY = s.value }
+        .graphicsLayer {
+            scaleX = s.value; scaleY = s.value
+            if (dip > 0f) alpha = 1f - dip * ((1f - s.value) / (1f - pressedScale)).coerceIn(0f, 1f)
+        }
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -43,7 +48,7 @@ fun Modifier.jellyPress(pressedScale: Float = 0.9f): Modifier = composed {
                         scope.launch { s.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessLow)) }
                     }
                 } while (ev.changes.any { it.pressed })
-                if (!back) scope.launch { s.animateTo(1f, spring(dampingRatio = 0.3f, stiffness = Spring.StiffnessLow)) }
+                if (!back) scope.launch { s.animateTo(1f, spring(dampingRatio = bounce, stiffness = Spring.StiffnessMediumLow)) }
             }
         }
 }
