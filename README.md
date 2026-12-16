@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=12,14,18,24&height=220&section=header&text=lifxcdz&fontSize=70&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Web%20Developer%20%26%20Tech%20Enthusiast&descSize=20&descAlignY=58" alt="header" />
+<img src="header.svg" alt="lifxcdz - Web Developer & Tech Enthusiast" width="100%" />
 
 <a href="https://github.com/lifxcdz">
   <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=22&duration=3000&pause=1000&color=00F7FF&center=true&vCenter=true&width=600&lines=Halo%2C+aku+lifxcdz+%F0%9F%91%8B;Web+Developer+%26+Tech+Enthusiast;Suka+bikin+web+yang+simpel+%26+interaktif;Lagi+belajar+Web+Dev+%26+Python+%F0%9F%9A%80" alt="Typing SVG" />
