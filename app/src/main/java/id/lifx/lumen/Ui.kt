@@ -3,8 +3,6 @@ package id.lifx.lumen
 import android.Manifest
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -611,8 +609,7 @@ fun Grid(
 
     // Foto yang dibuka di layar penuh: selnya dikosongkan (tidak ada foto ganda), grid ikut bergulir ke foto
     // yang sedang dilihat supaya saat ditutup foto kembali ke tempatnya, dan sel di sekitarnya terguncang seperti gummy.
-    val shock = remember { Animatable(0f) }          // waktu gelombang (detik)
-    var shockSign by remember { mutableStateOf(1f) }  // +1 tertarik ke tengah dulu (dibuka), -1 terdorong dulu (ditutup)
+    val shock = remember { Animatable(0f) }
     var shockC by remember { mutableStateOf(Offset.Zero) }
     var prevHidden by remember { mutableStateOf<Long?>(null) }
     val bottomPad = LocalDensity.current.density * 120f
@@ -632,10 +629,9 @@ fun Grid(
         }
         val info = infoOf() ?: return@LaunchedEffect
         shockC = Offset(info.offset.x + info.size.width / 2f, info.offset.y + info.size.height / 2f)
-        // gelombang merambat dari tengah ke luar: mulai dari nol (halus), membal beberapa kali, lalu mereda
-        shockSign = if (hiddenId != null) 1f else -1f
-        shock.snapTo(0f)
-        shock.animateTo(1.8f, tween(1800, easing = LinearEasing))
+        // dibuka: sekitarnya tertarik ke tempat kosong; ditutup: terdorong keluar. Lalu bergoyang membal dan mereda.
+        shock.snapTo(if (hiddenId != null) 1f else -1f)
+        shock.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 120f))
     }
 
     // Cek Motion Photo hanya untuk foto yang sedang terlihat
@@ -686,24 +682,20 @@ fun Grid(
                             m, p, loader, m.pair != null || motion[m.id] == true, m.id in playing,
                             selecting, m.id in selected, p.isFav(m.id),
                             modifier = Modifier.graphicsLayer {
-                                val tm = shock.value
-                                if (tm > 0f && tm < 1.8f) {
+                                val sv = shock.value
+                                if (sv != 0f) {
                                     val me = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == m.id }
                                     if (me != null) {
                                         val w = me.size.width.toFloat()
                                         val dx = shockC.x - (me.offset.x + w / 2f)
                                         val dy = shockC.y - (me.offset.y + me.size.height / 2f)
                                         val dist = kotlin.math.hypot(dx, dy)
-                                        val tt = tm - dist / (w * 3.5f)   // makin jauh, makin telat kena
-                                        if (dist > 1f && tt > 0f) {
-                                            val r = (tt / 0.12f).coerceIn(0f, 1f)
-                                            val ramp = r * r * (3f - 2f * r)
-                                            val wave = kotlin.math.sin(2f * Math.PI.toFloat() * 1.6f * tt) * kotlin.math.exp(-2.8f * tt) * ramp
-                                            val fall = kotlin.math.exp(-dist / (w * 2.2f))
-                                            val mv = shockSign * wave * w * 0.5f * fall
+                                        if (dist > 1f) {
+                                            val fall = kotlin.math.exp(-dist / (w * 1.5f))
+                                            val mv = sv * w * 0.45f * fall
                                             translationX = dx / dist * mv
                                             translationY = dy / dist * mv
-                                            val sc = 1f - 0.05f * abs(wave) * fall
+                                            val sc = 1f - 0.06f * abs(sv) * fall
                                             scaleX = sc; scaleY = sc
                                         }
                                     }
