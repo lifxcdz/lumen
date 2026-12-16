@@ -3,6 +3,8 @@ package id.lifx.lumen
 import android.Manifest
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -329,6 +331,7 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
     var tab by remember { mutableIntStateOf(0) }
     var album by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<ViewerReq?>(null) }
+    val flight = remember { mutableFloatStateOf(0f) }
     var viewId by remember { mutableStateOf<Long?>(null) }   // foto yang sedang dibuka di layar penuh; selnya di grid dikosongkan
     var filter by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -431,7 +434,7 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
                     emptyText = when (filter) { 1 -> "Belum ada foto Live"; 2 -> "Belum ada video"; 3 -> "Belum ada favorit"; else -> null },
                     onRoot = { gridRoot.value = it }, onToggle = { toggle(it) },
                     onOpen = { i, r -> open(shown, i, r, photoState) },
-                    hiddenId = viewId.takeIf { viewer != null },
+                    hiddenId = viewId.takeIf { viewer != null }, flight = flight,
                 )
                 tab == 1 && album != null -> {
                     val list = all.filter { it.album == album }
@@ -440,7 +443,7 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
                         filterBar = null, emptyText = null,
                         onRoot = { gridRoot.value = it }, onToggle = { toggle(it) },
                         onOpen = { i, r -> open(list, i, r, albumState) },
-                        hiddenId = viewId.takeIf { viewer != null },
+                        hiddenId = viewId.takeIf { viewer != null }, flight = flight,
                     )
                 }
                 tab == 1 -> Albums(all, p, loader, albumsListState) { album = it }
@@ -467,7 +470,8 @@ fun LumenApp(lib: Library, p: Prefs, pickType: String?, onPick: ((Uri) -> Unit)?
                 originFor = { m -> v.grid?.let { g -> gridRect(g, gridRoot.value, m.id) } },
                 onChanged = { scope.launch { lib.load() } },
                 onPage = { viewId = it.id },
-                onClose = { viewer = null; viewId = null },
+                progress = flight,
+                onClose = { viewer = null; viewId = null; flight.floatValue = 0f },
             )
         }
         if (confirmDelete) {
@@ -601,24 +605,25 @@ fun Grid(
     gridState: LazyGridState, paused: Boolean, selected: Set<Long>,
     filterBar: (@Composable () -> Unit)?, emptyText: String?,
     onRoot: (Offset) -> Unit, onToggle: (Media) -> Unit, onOpen: (Int, Rect?) -> Unit,
-    hiddenId: Long? = null,
+    hiddenId: Long? = null, flight: androidx.compose.runtime.MutableFloatState? = null,
 ) {
     val motion = lib.motion
     val entries = remember(items) { buildEntries(items) }
     var root by remember { mutableStateOf(Offset.Zero) }
 
     // Foto yang dibuka di layar penuh: selnya dikosongkan (tidak ada foto ganda), grid ikut bergulir ke foto
-    // yang sedang dilihat supaya saat ditutup foto kembali ke tempatnya, dan sel di sekitarnya terguncang seperti gummy.
-    val shock = remember { Animatable(0f) }
-    var shockC by remember { mutableStateOf(Offset.Zero) }
+    // yang sedang dilihat supaya saat ditutup foto kembali ke tempatnya. Foto di sekitarnya ikut tertarik dan membal
+    // selaras dengan gerak foto maju/mundur ([flight] = progres animasi foto, 0 tertutup .. 1 terbuka).
+    val cx = remember { Animatable(0f) }
+    val cy = remember { Animatable(0f) }
     var prevHidden by remember { mutableStateOf<Long?>(null) }
     val bottomPad = LocalDensity.current.density * 120f
     LaunchedEffect(hiddenId) {
         val wasHidden = prevHidden
         prevHidden = hiddenId
-        val id = hiddenId ?: wasHidden ?: return@LaunchedEffect
+        val id = hiddenId ?: return@LaunchedEffect
         fun infoOf() = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
-        if (hiddenId != null && wasHidden != null) {
+        if (wasHidden != null) {
             val vh = gridState.layoutInfo.viewportSize.height
             val i = infoOf()
             val inView = i != null && i.offset.y >= 0 && i.offset.y + i.size.height <= vh - bottomPad
@@ -628,10 +633,13 @@ fun Grid(
             }
         }
         val info = infoOf() ?: return@LaunchedEffect
-        shockC = Offset(info.offset.x + info.size.width / 2f, info.offset.y + info.size.height / 2f)
-        // dibuka: sekitarnya tertarik ke tempat kosong; ditutup: terdorong keluar. Lalu bergoyang membal dan mereda.
-        shock.snapTo(if (hiddenId != null) 1f else -1f)
-        shock.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 120f))
+        val tx = info.offset.x + info.size.width / 2f
+        val ty = info.offset.y + info.size.height / 2f
+        if (wasHidden == null) { cx.snapTo(tx); cy.snapTo(ty) }
+        else {
+            launch { cx.animateTo(tx, spring(dampingRatio = 0.6f, stiffness = 150f)) }
+            cy.animateTo(ty, spring(dampingRatio = 0.6f, stiffness = 150f))
+        }
     }
 
     // Cek Motion Photo hanya untuk foto yang sedang terlihat
@@ -682,20 +690,21 @@ fun Grid(
                             m, p, loader, m.pair != null || motion[m.id] == true, m.id in playing,
                             selecting, m.id in selected, p.isFav(m.id),
                             modifier = Modifier.graphicsLayer {
-                                val sv = shock.value
-                                if (sv != 0f) {
+                                val t = flight?.floatValue ?: 0f
+                                if (t != 0f) {
                                     val me = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == m.id }
                                     if (me != null) {
                                         val w = me.size.width.toFloat()
-                                        val dx = shockC.x - (me.offset.x + w / 2f)
-                                        val dy = shockC.y - (me.offset.y + me.size.height / 2f)
+                                        val dx = cx.value - (me.offset.x + w / 2f)
+                                        val dy = cy.value - (me.offset.y + me.size.height / 2f)
                                         val dist = kotlin.math.hypot(dx, dy)
                                         if (dist > 1f) {
-                                            val fall = kotlin.math.exp(-dist / (w * 1.5f))
-                                            val mv = sv * w * 0.45f * fall
+                                            // tertarik ke tempat kosong sebanding gerak foto; pegas foto (membal) ikut terasa
+                                            val fall = kotlin.math.exp(-dist / (w * 2f))
+                                            val mv = t * w * 0.32f * fall
                                             translationX = dx / dist * mv
                                             translationY = dy / dist * mv
-                                            val sc = 1f - 0.06f * abs(sv) * fall
+                                            val sc = 1f - 0.07f * fall * kotlin.math.sin(Math.PI.toFloat() * t.coerceIn(0f, 1f))
                                             scaleX = sc; scaleY = sc
                                         }
                                     }
@@ -864,7 +873,7 @@ fun Viewer(
     list: List<Media>, start: Int, p: Prefs, loader: ImageLoader,
     startEditing: Boolean = false, onChanged: () -> Unit = {},
     origin: Rect? = null, originFor: (Media) -> Rect? = { null },
-    onPage: (Media) -> Unit = {},
+    onPage: (Media) -> Unit = {}, progress: androidx.compose.runtime.MutableFloatState? = null,
     onClose: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -881,6 +890,7 @@ fun Viewer(
     var rect by remember { mutableStateOf(origin) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(pager.currentPage) { zoomed = false }
+    LaunchedEffect(Unit) { snapshotFlow { openT.value }.collect { progress?.floatValue = it } }
     LaunchedEffect(pager.currentPage, items) { items.getOrNull(pager.currentPage)?.let(onPage) }
     // buka: membesar dari thumbnail dengan pegas membal (jelly)
     LaunchedEffect(Unit) { openT.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 170f)) }
